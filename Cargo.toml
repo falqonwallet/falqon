@@ -1,0 +1,3 @@
+[workspace]
+members = ["programs/falqon-vault"]
+resolver = "2"

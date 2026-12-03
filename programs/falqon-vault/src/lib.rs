@@ -29,6 +29,15 @@ const INITIALIZE: u8 = 0;
 
 entrypoint!(process_instruction);
 
+solana_security_txt::security_txt! {
+    name: "Falqon Vault",
+    project_url: "https://falqonwallet.com",
+    contacts: "link:https://github.com/falqonwallet/falqon/security/advisories/new",
+    policy: "https://github.com/falqonwallet/falqon/blob/main/SECURITY.md",
+    source_code: "https://github.com/falqonwallet/falqon",
+    preferred_languages: "en"
+}
+
 pub fn process_instruction(
     program: &Pubkey,
     accounts: &[AccountInfo],

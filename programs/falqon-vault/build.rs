@@ -2,7 +2,15 @@ use std::{env, fs, path::PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-env-changed=FALQON_DEPLOYMENT_DOMAIN");
-    let value = env::var("FALQON_DEPLOYMENT_DOMAIN").unwrap_or_else(|_| "00".repeat(32));
+    println!("cargo:rerun-if-changed=deployments/mainnet.hex");
+    // The deployment domain is public (it is stored in every vault and shipped to the browser).
+    // Without an override, builds use the committed mainnet domain so anyone can reproduce the
+    // deployed mainnet binary with `solana-verify build`.
+    let value = env::var("FALQON_DEPLOYMENT_DOMAIN").unwrap_or_else(|_| {
+        fs::read_to_string("deployments/mainnet.hex")
+            .map(|text| text.trim().to_string())
+            .unwrap_or_else(|_| "00".repeat(32))
+    });
     assert!(
         value.len() == 64 && value.is_ascii(),
         "expected 32 bytes of hex"

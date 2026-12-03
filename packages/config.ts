@@ -16,7 +16,7 @@ export const brand = {
     github: "https://github.com/falqonwallet" as string | null,
     x: "https://x.com/falqonwallet" as string | null,
   },
-  repository: null,
+  repository: "https://github.com/falqonwallet/falqon",
 } as const;
 
 const verificationEnabled = import.meta.env.VITE_FALQON_ENABLE_VAULT === "true";

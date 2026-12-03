@@ -79,3 +79,19 @@ git push -u origin main
 ```
 
 Use the designated [security disclosure process](SECURITY.md). See the [architecture and wire format](docs/architecture.md), [threat model](docs/threat-model.md), [verification report](docs/verification.md), [brand assets](public/brand) and [launch video production files](media/launch). The work is licensed under [MIT](LICENSE) with [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Verify the mainnet program yourself
+
+The mainnet program `sTUK4siXB7PtU3vw3qXVXhukiEPLNxKteocyj6e71W1` is built reproducibly with [solana-verify](https://github.com/Ellipsis-Labs/solana-verifiable-build) in the official `solanafoundation/solana-verifiable-build:4.1.1` image. The public deployment domain is committed in `programs/falqon-vault/deployments/mainnet.hex`.
+
+```bash
+solana-verify verify-from-repo https://github.com/falqonwallet/falqon \
+  --program-id sTUK4siXB7PtU3vw3qXVXhukiEPLNxKteocyj6e71W1 \
+  --library-name falqon_vault \
+  --base-image solanafoundation/solana-verifiable-build:4.1.1 \
+  --url https://api.mainnet-beta.solana.com -- --arch v3
+```
+
+You can also compare hashes directly:
+- `solana-verify get-program-hash sTUK4siXB7PtU3vw3qXVXhukiEPLNxKteocyj6e71W1`
+- `solana-verify get-executable-hash target/deploy/falqon_vault.so`
