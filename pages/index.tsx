@@ -169,7 +169,9 @@ export default function Landing() {
       </div>
       <div className="proof-block"><h3 className="proof-title">Release evidence</h3>
         {deployment.program
-          ? <dl><dt>Network</dt><dd>{deployment.cluster}</dd><dt>Program</dt><dd><a className="text-link" href={programUrl(deployment.program)} target="_blank" rel="noreferrer">{deployment.program.slice(0, 4)}…{deployment.program.slice(-4)}</a></dd></dl>
+          ? <dl><dt>Network</dt><dd>{deployment.cluster}</dd><dt>Program</dt><dd><a className="text-link" href={programUrl(deployment.program)} target="_blank" rel="noreferrer">{deployment.program.slice(0, 4)}…{deployment.program.slice(-4)}</a></dd>
+            {brand.repository && <><dt>Source code</dt><dd><a className="text-link" href={brand.repository} target="_blank" rel="noreferrer">GitHub</a></dd></>}
+            {brand.repository && deployment.cluster === "Mainnet" && <><dt>Verified build</dt><dd><a className="text-link" href={`https://verify.osec.io/status/${deployment.program}`} target="_blank" rel="noreferrer">OtterSec verified</a></dd></>}</dl>
           : <ul className="proof-list"><li>Program address on Solana Explorer</li><li>Confirmed withdrawal transactions</li><li>Reproducible program build</li><li>Measured verification compute</li></ul>}
       </div>
     </section>
