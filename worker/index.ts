@@ -2,6 +2,11 @@ import handler from "vinext/server/fetch-handler";
 import { deployment } from "../packages/config";
 import { handleRelay, handleRpc, type RelayEnv } from "./relay";
 
+// Cloudflare Workers global (absent in plain Node, e.g. the smoke test).
+declare const HTMLRewriter: {
+  new (): { on(selector: string, handlers: { element(element: { setAttribute(name: string, value: string): void }): void }): { transform(response: Response): Response } };
+};
+
 const local = deployment.cluster === "Local validator" ? " http://127.0.0.1:8899 ws://127.0.0.1:8900" : "";
 
 const policy = [
@@ -28,7 +33,12 @@ export default {
         : url.pathname === "/api/rpc"
           ? await handleRpc(args[0] as Request, (args[1] ?? {}) as RelayEnv)
         : await handler.fetch(...args);
-    const secured = new Response(response.body, response);
+    // Set <html lang="en"> here: a custom pages/_document breaks vinext dev script injection.
+    const html = response.headers.get("content-type")?.includes("text/html") && typeof HTMLRewriter !== "undefined";
+    const body = html
+      ? new HTMLRewriter().on("html", { element(element) { element.setAttribute("lang", "en"); } }).transform(response)
+      : response;
+    const secured = new Response(body.body, response);
     secured.headers.set("Content-Security-Policy", policy);
     secured.headers.set("X-Content-Type-Options", "nosniff");
     secured.headers.set("Referrer-Policy", "no-referrer");

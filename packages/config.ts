@@ -50,6 +50,8 @@ export function transactionUrl(signature: string) {
   return explorerUrl("tx", signature);
 }
 
+/** Program page on Solscan, which also shows the verified-build and security.txt status. */
 export function programUrl(program: string) {
-  return explorerUrl("address", program);
+  if (deployment.cluster === "Local validator") return explorerUrl("address", program);
+  return `https://solscan.io/account/${program}${deployment.cluster === "Mainnet" ? "" : "?cluster=devnet"}`;
 }
