@@ -13,7 +13,7 @@ export const brand = {
   deploymentEvidence: null,
   /** Public profiles. Footer icons render only for entries with a real URL. */
   social: {
-    github: "https://github.com/falqonwallet" as string | null,
+    github: "https://github.com/falqonwallet/falqon" as string | null,
     x: "https://x.com/falqonwallet" as string | null,
   },
   repository: "https://github.com/falqonwallet/falqon",
