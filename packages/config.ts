@@ -1,0 +1,55 @@
+export const brand = {
+  name: "Falqon",
+  product: "Falqon Wallet",
+  tagline: "Built for the quantum era.",
+  mark: "/brand/logo.svg",
+  wordmark: "/brand/wordmark.svg",
+  avatar: "/brand/social-avatar.png",
+  status: "Experimental",
+  rpc: "https://api.devnet.solana.com",
+  explorer: "https://explorer.solana.com",
+  nist: "https://csrc.nist.gov/pqc-standardization",
+  falcon: "https://falcon-sign.info/",
+  deploymentEvidence: null,
+  /** Public profiles. Footer icons render only for entries with a real URL. */
+  social: {
+    github: "https://github.com/falqonwallet" as string | null,
+    x: "https://x.com/falqonwallet" as string | null,
+  },
+  repository: null,
+} as const;
+
+const verificationEnabled = import.meta.env.VITE_FALQON_ENABLE_VAULT === "true";
+const cluster = import.meta.env.VITE_FALQON_CLUSTER;
+const localRpc = "http://127.0.0.1:8899";
+const mainnet = cluster === "mainnet";
+
+// Public, browser-safe RPC endpoints only. Private RPC URLs with API keys belong to the relayer (FALQON_RELAY_RPC).
+export const deployment = {
+  enabled: verificationEnabled && (cluster === "mainnet" || cluster === "devnet" || cluster === "local"),
+  cluster: cluster === "local" ? "Local validator" : mainnet ? "Mainnet" : "Devnet",
+  // On mainnet the browser talks to the Worker's read-only proxy (/api/rpc); the Worker itself uses FALQON_RELAY_RPC.
+  rpc: cluster === "local" ? localRpc
+    : mainnet ? (typeof window !== "undefined" ? `${window.location.origin}/api/rpc` : "https://api.mainnet-beta.solana.com")
+    : brand.rpc,
+  genesis: cluster === "local"
+    ? import.meta.env.VITE_FALQON_GENESIS_HASH ?? ""
+    : mainnet ? "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" : "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  program: import.meta.env.VITE_FALQON_PROGRAM_ID ?? "",
+  domain: import.meta.env.VITE_FALQON_DEPLOYMENT_DOMAIN ?? "",
+};
+
+function explorerUrl(kind: "tx" | "address", value: string) {
+  const base = `${brand.explorer}/${kind}/${value}`;
+  if (deployment.cluster === "Mainnet") return base;
+  if (deployment.cluster === "Local validator") return `${base}?cluster=custom&customUrl=${encodeURIComponent(localRpc)}`;
+  return `${base}?cluster=devnet`;
+}
+
+export function transactionUrl(signature: string) {
+  return explorerUrl("tx", signature);
+}
+
+export function programUrl(program: string) {
+  return explorerUrl("address", program);
+}

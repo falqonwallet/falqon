@@ -1,0 +1,119 @@
+import { Buffer } from "buffer";
+import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import {
+  CLOSE_VAULT, decodeVault, encodeIntent, PROTOCOL_VERSION, VAULT_SEED, VAULT_SIZE, withdrawalFields, WITHDRAW_SOL,
+  type VaultInstruction, type VaultVersion, type Withdrawal,
+} from "./protocol.ts";
+import { padSignature } from "../falcon/index.ts";
+
+export const COMPUTE_LIMIT = 400_000;
+export const PACKET_LIMIT = 1232;
+export type Deployment = { rpc: string; genesis: string; program: string; domain: string };
+export type Chain = Awaited<ReturnType<typeof openChain>>;
+
+export async function openChain(config: Deployment, publicKey: Uint8Array<ArrayBuffer>) {
+  const { rpc, genesis, domain } = config;
+  if (!/^[\da-f]{64}$/i.test(domain) || /^0+$/.test(domain)) throw new Error("Set a nonzero deployment domain.");
+  const deploymentDomain = Uint8Array.from(domain.match(/../g)!, (hex) => Number.parseInt(hex, 16));
+  const program = new PublicKey(config.program);
+  const connection = new Connection(rpc, "confirmed");
+  if (await connection.getGenesisHash() !== genesis) throw new Error("RPC genesis hash does not match the configured network.");
+  if (!(await connection.getAccountInfo(program))?.executable) throw new Error("Configured vault program is unavailable on this network.");
+  const fingerprint = new Uint8Array(await crypto.subtle.digest("SHA-256", publicKey));
+  const [vault] = PublicKey.findProgramAddressSync([VAULT_SEED, fingerprint], program);
+  return { connection, program, vault, fingerprint, deploymentDomain, genesis };
+}
+
+export async function readVault(chain: Chain) {
+  const account = await chain.connection.getAccountInfo(chain.vault);
+  if (!account || (!account.executable && account.data.length === 0
+      && (account.owner.equals(SystemProgram.programId) || account.owner.equals(chain.program)))) return null;
+  if (!account.owner.equals(chain.program) || account.executable || !Number.isSafeInteger(account.lamports)) {
+    throw new Error("Unexpected vault owner or balance.");
+  }
+  const state = decodeVault(account.data, chain.fingerprint, chain.deploymentDomain);
+  const rent = BigInt(await chain.connection.getMinimumBalanceForRentExemption(VAULT_SIZE));
+  const total = BigInt(account.lamports);
+  return { ...state, total, balance: total > rent ? total - rent : 0n, rent };
+}
+
+export function initializeIx(chain: Chain, payer: PublicKey, publicKey: Uint8Array) {
+  if (publicKey.length !== 897 || publicKey[0] !== 9) throw new Error("Invalid Falcon public key.");
+  return new TransactionInstruction({
+    programId: chain.program,
+    keys: [
+      { pubkey: payer, isWritable: true, isSigner: true },
+      { pubkey: chain.vault, isWritable: true, isSigner: false },
+      { pubkey: SystemProgram.programId, isWritable: false, isSigner: false },
+    ],
+    data: Buffer.concat([Buffer.from([0]), Buffer.from(publicKey)]),
+  });
+}
+
+export function vaultIntent(chain: Chain, recipient: PublicKey, request: Withdrawal, version: VaultVersion, instruction: VaultInstruction) {
+  return encodeIntent(request, chain.deploymentDomain, chain.program.toBytes(), chain.vault.toBytes(), recipient.toBytes(), version, instruction);
+}
+
+export function vaultActionIx(chain: Chain, recipient: PublicKey, request: Withdrawal, signature: Uint8Array, instruction: VaultInstruction, feePayer?: PublicKey) {
+  if (chain.vault.equals(recipient)) throw new Error("Recipient must differ from the vault.");
+  const reimbursed = (request.reimbursement ?? 0n) > 0n;
+  if (reimbursed !== Boolean(feePayer)) throw new Error("A reimbursed action needs exactly one fee payer account.");
+  return new TransactionInstruction({
+    programId: chain.program,
+    keys: [
+      { pubkey: chain.vault, isWritable: true, isSigner: false },
+      { pubkey: recipient, isWritable: true, isSigner: false },
+      ...(feePayer ? [{ pubkey: feePayer, isWritable: true, isSigner: true }] : []),
+    ],
+    data: Buffer.concat([Buffer.from([instruction]), Buffer.from(withdrawalFields(request)), Buffer.from(padSignature(signature))]),
+  });
+}
+
+export function withdrawalIntent(chain: Chain, recipient: PublicKey, request: Withdrawal, version: VaultVersion = PROTOCOL_VERSION) {
+  return vaultIntent(chain, recipient, request, version, WITHDRAW_SOL);
+}
+
+export function withdrawIx(chain: Chain, recipient: PublicKey, request: Withdrawal, signature: Uint8Array, feePayer?: PublicKey) {
+  return vaultActionIx(chain, recipient, request, signature, WITHDRAW_SOL, feePayer);
+}
+
+export function closeVaultIx(chain: Chain, recipient: PublicKey, request: Withdrawal, signature: Uint8Array, feePayer?: PublicKey) {
+  return vaultActionIx(chain, recipient, request, signature, CLOSE_VAULT, feePayer);
+}
+
+export async function prepareTransaction(chain: Chain, payer: PublicKey, instruction: TransactionInstruction, budget = true) {
+  const block = await chain.connection.getLatestBlockhash("confirmed");
+  const transaction = new Transaction({ feePayer: payer, ...block });
+  if (budget) transaction.add(ComputeBudgetProgram.setComputeUnitLimit({ units: COMPUTE_LIMIT }));
+  transaction.add(instruction);
+  const fee = await chain.connection.getFeeForMessage(transaction.compileMessage(), "confirmed");
+  if (fee.value === null || !Number.isSafeInteger(fee.value)) throw new Error("The network could not quote a transaction fee.");
+  return { transaction, block, fee: BigInt(fee.value) };
+}
+
+export async function submitTransaction(chain: Chain, prepared: Awaited<ReturnType<typeof prepareTransaction>>, seed: Uint8Array, onSubmitted: (signature: string) => void, assertActive: () => void = () => {}) {
+  if (await chain.connection.getGenesisHash() !== chain.genesis) throw new Error("RPC network changed before submission.");
+  assertActive();
+  const payer = Keypair.fromSeed(seed);
+  prepared.transaction.sign(payer);
+  const bytes = prepared.transaction.serialize();
+  if (bytes.length > PACKET_LIMIT) throw new Error("Legacy transaction is too large.");
+  const signature = await chain.connection.sendRawTransaction(bytes, { maxRetries: 2, preflightCommitment: "confirmed" });
+  onSubmitted(signature);
+  const confirmation = await chain.connection.confirmTransaction({ ...prepared.block, signature }, "confirmed");
+  if (confirmation.value.err) throw new Error("Transaction failed on-chain.");
+  return { signature, bytes: bytes.length };
+}
+
+export async function airdropFeePayer(chain: Chain, payer: PublicKey) {
+  if (await chain.connection.getGenesisHash() !== chain.genesis) throw new Error("RPC network changed before funding.");
+  if (await chain.connection.getBalance(payer) >= 30_000_000) throw new Error("Fee payer already has at least 0.03 test SOL.");
+  const signature = await chain.connection.requestAirdrop(payer, 30_000_000);
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const { value: [status] } = await chain.connection.getSignatureStatuses([signature], { searchTransactionHistory: true });
+    if (status?.err) throw new Error("Airdrop transaction failed.");
+    if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") return signature;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  throw new Error("Airdrop confirmation timed out. Check the fee payer balance before retrying.");
+}

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+<defs><pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#262c23"/></pattern></defs>
+<rect width="1280" height="720" fill="#10110f"/>
+<rect x="753" width="527" height="720" fill="url(#grid)"/>
+<path d="M796 166h412v388H796zM817 188h370v344H817z" fill="none" stroke="#535d46"/>
+<path fill="#c5f36d" fill-rule="evenodd" transform="translate(824 192) scale(11)" d="M3 11 31 5l-7 8-10 2-3 4 10-2-7 8-5 1-5-5 5-7z M15 11.5l6.5-1.4-3.2 3.2z"/>
+<g font-family="Helvetica,Arial,sans-serif">
+  <text x="80" y="130" fill="#c5f36d" font-size="33" font-weight="700">FALQON</text>
+  <text x="74" y="272" fill="#f4f6ee" font-size="86" font-weight="700">A wallet for the</text>
+  <text x="74" y="372" fill="#f4f6ee" font-size="86" font-weight="700">post-quantum</text>
+  <text x="74" y="472" fill="#c5f36d" font-size="86" font-weight="700">era.</text>
+  <path d="M80 535h563" stroke="#515947"/>
+  <text x="80" y="598" fill="#b2b8a9" font-size="25">SOLANA DEVNET TARGET · EXPERIMENTAL</text>
+</g>
+</svg>

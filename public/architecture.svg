@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 490" role="img" aria-labelledby="title desc">
+<title id="title">Falqon withdrawal authorization</title>
+<desc id="desc">The local Falcon key signs an intent, which the Solana program verifies before the vault releases SOL. An isolated Ed25519 fee payer submits the transaction.</desc>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="m1 1 7 4-7 4" fill="none" stroke="#fafafa" stroke-width="1.5"/></marker>
+  <marker id="mutedArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="m1 1 7 4-7 4" fill="none" stroke="#969696" stroke-width="1.5"/></marker>
+</defs>
+<rect width="520" height="490" fill="#101010"/>
+<g font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="13" fill="#a3a3a3">
+  <text x="26" y="36" fill="#fafafa">BROWSER</text>
+  <text x="26" y="256" fill="#fafafa">SOLANA PROGRAM</text>
+  <path d="M26 228h468" stroke="#404040" stroke-dasharray="4 5"/>
+  <rect x="26" y="56" width="300" height="73" fill="#171717" stroke="#525252"/>
+  <path d="M43 79h22v22H43zM47 84l5 5-5 5m8 0h5" fill="none" stroke="#fafafa" stroke-width="1.5"/>
+  <text x="79" y="87" fill="#fafafa" font-size="17" font-weight="700">Falcon key</text>
+  <text x="79" y="109">Generated and held locally</text>
+  <path d="M176 130v34" stroke="#fafafa" marker-end="url(#arrow)"/>
+  <path d="M26 179h300v26H26z" fill="#101010" stroke="#404040"/>
+  <text x="41" y="197" fill="#e5e5e5">SIGNATURE</text><text x="142" y="197" fill="#fafafa">0x39</text>
+  <text x="192" y="197">│</text><text x="212" y="197">NONCE + S₂</text>
+  <path d="M176 205v70" stroke="#fafafa" marker-end="url(#arrow)"/>
+  <rect x="352" y="122" width="143" height="70" fill="#171717" stroke="#525252"/>
+  <text x="365" y="149" fill="#e5e5e5">Ed25519 payer</text>
+  <text x="365" y="170">Transaction fee</text>
+  <path d="M426 192v121H328" stroke="#969696" stroke-dasharray="4 5" fill="none" marker-end="url(#mutedArrow)"/>
+  <rect x="26" y="283" width="300" height="63" fill="#171717" stroke="#525252"/>
+  <path d="m44 315 7 7 14-16" stroke="#fafafa" stroke-width="2" fill="none"/>
+  <text x="79" y="309" fill="#fafafa" font-size="17" font-weight="700">Verifier</text>
+  <text x="79" y="330">Intent · signature · nonce</text>
+  <path d="M176 347v35" stroke="#fafafa" marker-end="url(#arrow)"/>
+  <rect x="26" y="392" width="300" height="62" fill="#fafafa"/>
+  <path d="M43 415h21v17H43zM49 415v-5h9v5M49 425h9" stroke="#101010" stroke-width="1.5" fill="none"/>
+  <text x="79" y="419" fill="#101010" font-size="17" font-weight="700">PDA vault</text>
+  <text x="79" y="440" fill="#404040">Program-controlled SOL</text>
+  <path d="M327 422h36" stroke="#fafafa" marker-end="url(#arrow)"/>
+  <text x="377" y="427" fill="#fafafa">Recipient</text>
+</g>
+</svg>

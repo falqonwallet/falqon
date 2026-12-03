@@ -1,0 +1,40 @@
+1
+00:00:00,000 --> 00:00:05,000
+What happens when quantum computers can challenge
+the signatures that protect crypto?
+
+2
+00:00:05,000 --> 00:00:11,000
+Most conventional Solana accounts use
+elliptic curve cryptography.
+
+3
+00:00:11,000 --> 00:00:19,000
+Falqon takes a different approach. With Falcon-512,
+your browser signs a withdrawal from a program-controlled vault.
+
+4
+00:00:19,000 --> 00:00:25,000
+Create your wallet and verify
+your encrypted backup.
+
+5
+00:00:25,000 --> 00:00:29,000
+Deposit test SOL.
+
+6
+00:00:29,000 --> 00:00:39,000
+Review the destination, sign locally
+and watch Solana confirm the withdrawal.
+
+7
+00:00:39,000 --> 00:00:45,000
+Check the transaction in Solana Explorer.
+
+8
+00:00:45,000 --> 00:00:50,000
+Try the experimental devnet wallet.
+
+9
+00:00:50,000 --> 00:00:55,000
+Falqon. Built for the quantum era.
