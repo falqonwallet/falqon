@@ -94,10 +94,25 @@ async function confirm(chain: Chain, signature: string) {
   throw new Error("Confirmation is taking longer than usual. Check Activity before retrying.");
 }
 
+// Confirmed transactions never change, so each is fetched once per page load instead of on every refresh.
+const activityCache = new Map<string, Activity>();
+let rentCache: { size: number; lamports: number } | null = null;
+
 /** Reads real transactions (vault and its token accounts) and describes them from the vault's point of view. */
 async function loadActivity(chain: Chain, history: Snapshot["history"], symbols: Map<string, string>): Promise<Activity[]> {
-  const vault = chain.vault.toBase58();
   const items = await Promise.all(history.slice(0, 15).map(async (entry): Promise<Activity> => {
+    const cached = activityCache.get(entry.signature);
+    if (cached) return cached;
+    const item = await describe(chain, entry, symbols);
+    if (item.kind !== "other") activityCache.set(entry.signature, item);
+    return item;
+  }));
+  return items;
+}
+
+async function describe(chain: Chain, entry: Snapshot["history"][number], symbols: Map<string, string>): Promise<Activity> {
+  const vault = chain.vault.toBase58();
+  {
     const base = { signature: entry.signature, time: entry.blockTime ?? null, failed: Boolean(entry.err), amount: 0n, symbol: "SOL", decimals: 9 };
     try {
       const tx = await chain.connection.getTransaction(entry.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
@@ -129,8 +144,7 @@ async function loadActivity(chain: Chain, history: Snapshot["history"], symbols:
       }
       return { ...base, kind: "activated" };
     } catch { return { ...base, kind: "other" }; }
-  }));
-  return items;
+  }
 }
 
 function FileDrop({ name }: { name: string }) {
@@ -281,7 +295,8 @@ export default function Wallet() {
   const refresh = useCallback(async (chain: Chain) => {
     const [vault, lamports, rent, history, classic, extended] = await Promise.all([
       readVault(chain), chain.connection.getBalance(chain.vault),
-      chain.connection.getMinimumBalanceForRentExemption(VAULT_SIZE),
+      rentCache?.size === VAULT_SIZE ? rentCache.lamports
+        : chain.connection.getMinimumBalanceForRentExemption(VAULT_SIZE).then((lamports) => { rentCache = { size: VAULT_SIZE, lamports }; return lamports; }),
       chain.connection.getSignaturesForAddress(chain.vault, { limit: 12 }),
       chain.connection.getParsedTokenAccountsByOwner(chain.vault, { programId: TOKEN_PROGRAM }),
       chain.connection.getParsedTokenAccountsByOwner(chain.vault, { programId: TOKEN_2022_PROGRAM }),

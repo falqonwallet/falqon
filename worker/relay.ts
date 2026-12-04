@@ -211,7 +211,7 @@ export async function handleRpc(request: Request, env: RelayEnv): Promise<Respon
   const now = Date.now();
   const entry = rpcHits.get(ip);
   if (!entry || now - entry.start > WINDOW_MS) rpcHits.set(ip, { start: now, count: 1 });
-  else if (++entry.count > 240) return json({ jsonrpc: "2.0", error: { code: 429, message: "Too many requests" }, id: null }, 429);
+  else if (++entry.count > 600) return json({ jsonrpc: "2.0", error: { code: 429, message: "Too many requests" }, id: null }, 429);
   if (Number(request.headers.get("content-length") ?? "0") > 16_384) return json({ error: "Request too large." }, 413);
   const text = await request.text();
   if (text.length > 16_384) return json({ error: "Request too large." }, 413);
