@@ -16,7 +16,7 @@ type Vault = Awaited<ReturnType<typeof readVault>>;
 type Snapshot = { chain: Chain; vault: Vault; lamports: bigint; rent: bigint; history: Awaited<ReturnType<Chain["connection"]["getSignaturesForAddress"]>> };
 type TokenHolding = { mint: string; program: string; account?: string; amount: bigint; decimals: number; symbol: string; name: string; icon?: string };
 type Review = { to: string; amount: bigint; instruction: VaultInstruction; nonce: bigint; asset: TokenHolding | null; reimbursement: bigint; createsAccount: boolean };
-type Stage = "welcome" | "create" | "restore" | "unlock";
+type Stage = "welcome" | "create" | "restore" | "unlock" | "replace";
 type Tab = "wallet" | "collectibles" | "activity" | "settings";
 type Sheet = null | "send" | "receive" | "close";
 type Progress = null | "signing" | "submitting" | "confirming" | "done";
@@ -169,6 +169,7 @@ export default function Wallet() {
   const [encrypted, setEncrypted] = useState<string | undefined>();
   const [ready, setReady] = useState(false);
   const [stage, setStage] = useState<Stage>("welcome");
+  const [replaceWith, setReplaceWith] = useState<"create" | "restore">("create");
   const [unlocked, setUnlocked] = useState(false);
   const [verified, setVerified] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
@@ -521,7 +522,7 @@ export default function Wallet() {
           <Password create />
           <Password name="confirm" label="Confirm password" create />
           <Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create wallet"}</Button>
-          <button type="button" className="w-link" onClick={() => setStage("welcome")}>Back</button>
+          <button type="button" className="w-link" onClick={() => setStage(encrypted ? "unlock" : "welcome")}>Back</button>
         </form> : stage === "restore" ? <form className="w-form" onSubmit={open}>
           <h1>Restore your wallet</h1>
           <p className="w-lead">Choose your backup file and enter the password you created it with.</p>
@@ -529,13 +530,24 @@ export default function Wallet() {
           <Password />
           <Button type="submit" disabled={busy}>{busy ? "Restoring…" : "Restore wallet"}</Button>
           <button type="button" className="w-link" onClick={() => setStage(encrypted ? "unlock" : "welcome")}>Back</button>
-        </form> : <form className="w-form" onSubmit={open}>
+        </form> : stage === "unlock" ? <form className="w-form" onSubmit={open}>
           <h1>Welcome back</h1>
           <p className="w-lead">Enter your password to unlock this wallet.</p>
           <Password />
           <Button type="submit" disabled={busy}>{busy ? "Unlocking…" : "Unlock"}</Button>
-          <button type="button" className="w-link" onClick={() => setStage("restore")}>Use a different backup</button>
-        </form>}
+          <div className="w-gate-links">
+            <button type="button" className="w-link" onClick={() => { setError(""); setReplaceWith("create"); setStage("replace"); }}>Create a new wallet</button>
+            <button type="button" className="w-link" onClick={() => { setError(""); setReplaceWith("restore"); setStage("replace"); }}>Use a different backup</button>
+          </div>
+        </form> : null}
+      {stage === "replace" && !unlocked && <form className="w-form" onSubmit={(event) => { event.preventDefault(); setStage(replaceWith); }}>
+        <h1>Replace this wallet?</h1>
+        <p className="w-lead">This browser keeps one wallet. {replaceWith === "create" ? "Creating a new one" : "Restoring a different backup"} removes the current wallet from this browser.</p>
+        <p className="w-lead">Its funds stay safe on Solana, but you can only open them again with that wallet’s backup file and password.</p>
+        <label className="w-check"><input type="checkbox" required /> I have the backup file and password for my current wallet</label>
+        <Button type="submit">{replaceWith === "create" ? "Continue to create" : "Continue to restore"}</Button>
+        <button type="button" className="w-link" onClick={() => setStage("unlock")}>Keep my current wallet</button>
+      </form>}
       {error && <p className="w-error" role="alert">{error}</p>}
     </section>;
   }
@@ -627,7 +639,6 @@ export default function Wallet() {
             <span className="w-tx-main"><strong>{token.name}</strong><span>{formatUnits(token.amount, token.decimals)} {token.symbol}</span></span>
             <span className="w-token-value">{tokenUsd(token) === null ? "—" : fiat(tokenUsd(token)!)}</span>
           </div>)}
-          <p className="w-note">Holds SOL and SPL tokens, including Token-2022. NFTs aren’t supported yet.</p>
           <div className="w-h2-row"><h2 className="w-h2">Recent activity</h2>{recent && recent.length > 3 && <button type="button" className="w-link" onClick={() => selectTab("activity")}>See all</button>}</div>
           {activityList(recent, 3)}
         </>}

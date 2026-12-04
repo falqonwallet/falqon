@@ -90,7 +90,7 @@ export async function walletStorage(write?: string) {
     return await new Promise<string | undefined>((resolve, reject) => {
       const transaction = db.transaction("encrypted", write === undefined ? "readonly" : "readwrite");
       const store = transaction.objectStore("encrypted");
-      const request = write === undefined ? store.get("wallet") : store.add(write, "wallet");
+      const request = write === undefined ? store.get("wallet") : store.put(write, "wallet");
       transaction.oncomplete = () => resolve(write === undefined ? request.result as string | undefined : write);
       transaction.onabort = () => reject(transaction.error);
       transaction.onerror = () => reject(transaction.error);

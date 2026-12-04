@@ -585,3 +585,7 @@ code, pre, input[name="recipient"], .history a { font-family: var(--mono); }
 .w-assets button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 8px; border-radius: 999px; border: 1px solid #2a2a2a; background: #121212; color: var(--muted); font: 600 14px var(--sans); cursor: pointer; }
 .w-assets button img { border-radius: 50%; }
 .w-assets button[aria-checked="true"] { border-color: var(--text); color: var(--text); }
+
+.w-gate-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; }
+.w-check { display: flex; align-items: flex-start; gap: 10px; color: var(--text); font-size: 14px; line-height: 1.5; }
+.w-check input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: #fafafa; }

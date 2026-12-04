@@ -14,6 +14,10 @@ cd "$(dirname "$0")/.."
 SRC="$PWD"
 DST="${FALQON_PUBLIC_DIR:-$HOME/Documents/falqon-public}"
 MESSAGE="${1:?Commit message required}"
+# Commits are attributed to Falqon only: no AI co-author trailers or tool attribution in public history.
+if grep -qiE 'co-authored-by|claude|anthropic|generated with' <<<"$MESSAGE"; then
+  echo "Commit message must not contain co-author/AI attribution lines." >&2; exit 1
+fi
 DRY="${2:-}"
 TOKEN_FILE="$HOME/.config/falqon/github-token"
 
