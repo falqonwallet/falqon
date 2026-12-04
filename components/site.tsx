@@ -37,7 +37,7 @@ function MarketBar() {
     };
   }, []);
 
-  // Two slides that rotate every 5 s: the live price and the staking announcement. Rotation pauses while the bar
+  // Two slides that rotate every 5 s: the staking announcement first, then the live price. Rotation pauses while the bar
   // is hovered or focused; hidden slides are removed from the tab order.
   const [slide, setSlide] = useState(0);
   const [held, setHeld] = useState(false);
@@ -51,15 +51,15 @@ function MarketBar() {
   return <div className="market-bar" data-slide={slide} role="region" aria-label="Falqon updates"
     onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
     <div className="market-track">
-      <a className="market-slide" href={falqMarket.chartUrl} target="_blank" rel="noreferrer" {...hidden(0)}>
+      <a className="market-slide" href="https://stake.falqonwallet.com" {...hidden(0)}>
+        <strong>FALQ Staking is live</strong>
+        <span className="market-chart">Stake now <ArrowUpRight size={14} aria-hidden="true" /></span>
+      </a>
+      <a className="market-slide" href={falqMarket.chartUrl} target="_blank" rel="noreferrer" {...hidden(1)}>
         <strong>{falqMarket.ticker}</strong>
         <span className="market-price">{priceLabel}</span>
         <span className="market-chart">View chart <ArrowUpRight size={14} aria-hidden="true" /></span>
         <span className="sr-only"> (opens in a new tab)</span>
-      </a>
-      <a className="market-slide" href="https://stake.falqonwallet.com" {...hidden(1)}>
-        <strong>FALQ Staking is live</strong>
-        <span className="market-chart">Stake now <ArrowUpRight size={14} aria-hidden="true" /></span>
       </a>
     </div>
   </div>;
