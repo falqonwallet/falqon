@@ -36,7 +36,7 @@ export default {
           : url.pathname === "/api/price"
             ? await handlePrice()
           : url.pathname === falqMarket.pricePath
-            ? await handleFalqPrice(args[0] as Request)
+            ? await handleFalqPrice(args[0] as Request, (args[1] ?? {}) as RelayEnv)
             : await handler.fetch(...args);
     // Set <html lang="en"> here: a custom pages/_document breaks vinext dev script injection.
     const html = response.headers.get("content-type")?.includes("text/html") && typeof HTMLRewriter !== "undefined";

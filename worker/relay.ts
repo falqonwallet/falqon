@@ -59,6 +59,24 @@ function tokenAccounts(recipientValue: unknown, mintValue: unknown, programValue
   return { recipient, mint, tokenProgram, destination: associatedTokenAddress(recipient, mint, tokenProgram) };
 }
 
+const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function base58(bytes: Uint8Array) {
+  let n = 0n; for (const byte of bytes) n = n * 256n + BigInt(byte);
+  let out = ""; while (n > 0n) { out = ALPHABET[Number(n % 58n)] + out; n /= 58n; }
+  for (const byte of bytes) { if (byte) break; out = "1" + out; }
+  return out;
+}
+const initKey = (vault: PublicKey) => `https://falqon.internal/relay/init/${vault.toBase58()}`;
+const relayCache = () => (typeof caches === "undefined" ? null : (caches as unknown as { default: Cache }).default);
+async function pendingInit(vault: PublicKey): Promise<string | null> {
+  const hit = await relayCache()?.match(initKey(vault)).catch(() => undefined);
+  return hit ? (await hit.json() as { signature: string }).signature : null;
+}
+async function rememberInit(vault: PublicKey, signature: string) {
+  // About one blockhash lifetime: after that the earlier transaction has either landed or expired.
+  await relayCache()?.put(initKey(vault), Response.json({ signature }, { headers: { "Cache-Control": "public, max-age=90" } })).catch(() => {});
+}
+
 export async function handleRelay(request: Request, env: RelayEnv): Promise<Response> {
   if (!deployment.enabled || !deployment.program) return json({ error: "Relay is not configured." }, 503);
   const payer = relayer(env);
@@ -94,6 +112,10 @@ export async function handleRelay(request: Request, env: RelayEnv): Promise<Resp
     const prelude: TransactionInstruction[] = [];
 
     if (body.action === "init") {
+      // One activation per vault at a time: a second tab or a double request gets the first transaction instead of
+      // paying for a duplicate that the program would reject as already initialized.
+      const pending = await pendingInit(vault);
+      if (pending) return json({ signature: pending });
       const account = await connection.getAccountInfo(vault);
       const rent = await connection.getMinimumBalanceForRentExemption(VAULT_SIZE);
       if (!account || !account.owner.equals(SystemProgram.programId) || account.data.length !== 0 || account.lamports < rent) {
@@ -159,6 +181,11 @@ export async function handleRelay(request: Request, env: RelayEnv): Promise<Resp
       .add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: MICRO_LAMPORTS_PER_CU }))
       .add(...prelude, instruction);
     transaction.sign(payer);
+    if (body.action === "init") {
+      // Claim the activation slot before simulating, so a concurrent request sees it.
+      if (await pendingInit(vault)) return json({ signature: await pendingInit(vault) });
+      await rememberInit(vault, base58(transaction.signature!));
+    }
     const simulation = await connection.simulateTransaction(transaction);
     if (simulation.value.err) return json({ error: "The network rejected this request.", detail: simulation.value.err }, 400);
     const signature = await connection.sendRawTransaction(transaction.serialize(), { skipPreflight: true, maxRetries: 8 });

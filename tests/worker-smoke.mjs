@@ -54,6 +54,14 @@ try {
   assert.deepEqual(await price.json(), { priceUsd: 0.000089123 });
   assert.equal(price.headers.get("cache-control"), "public, max-age=30");
 
+  // DexScreener refuses: GeckoTerminal supplies the FALQ mint price.
+  globalThis.fetch = async (url) => String(url).includes("geckoterminal")
+    ? Response.json({ data: { attributes: { token_prices: { Fp2Gh2eG6LzEdmVUhdi9abSSmW3tfMmtgJmJgcj2pump: "0.00005" } } } })
+    : new Response("forbidden", { status: 403 });
+  const fallback = await worker.fetch(new Request(priceUrl), env, context);
+  assert.equal(fallback.status, 200);
+  assert.deepEqual(await fallback.json(), { priceUsd: 0.00005 });
+
   globalThis.fetch = async () => Response.json({ pairs: [{ ...pair, priceUsd: null }] });
   const unavailable = await worker.fetch(new Request(priceUrl), env, context);
   assert.equal(unavailable.status, 503);

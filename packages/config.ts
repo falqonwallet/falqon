@@ -6,6 +6,8 @@ export const falqMarket = {
   chartUrl: `https://dexscreener.com/${marketPairPath}`,
   feedUrl: `https://api.dexscreener.com/latest/dex/pairs/${marketPairPath}`,
   pricePath: "/api/falq-price",
+  /** PumpSwap pool token accounts (SOL and FALQ reserves), read on-chain when price APIs refuse the Worker. */
+  poolReserves: { sol: "HqBmrP4gzpbwq9qeabWP48C1nctG6iFxowaUmtgoh6dK", falq: "cKXoykhgMURNG38ab3bMYhH9cWdrr4E4t5TCu5CrWk2" },
   refreshSeconds: 30,
 } as const;
 
@@ -67,8 +69,10 @@ function explorerUrl(kind: "tx" | "address", value: string) {
   return `${base}?cluster=devnet`;
 }
 
+/** Transaction page on Solscan (Solana Explorer only for a local validator, which Solscan cannot read). */
 export function transactionUrl(signature: string) {
-  return explorerUrl("tx", signature);
+  if (deployment.cluster === "Local validator") return explorerUrl("tx", signature);
+  return `https://solscan.io/tx/${signature}${deployment.cluster === "Mainnet" ? "" : "?cluster=devnet"}`;
 }
 
 /** Program page on Solscan, which also shows the verified-build and security.txt status. */

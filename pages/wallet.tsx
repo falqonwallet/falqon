@@ -256,7 +256,7 @@ export default function Wallet() {
       }).catch(() => {});
     };
     load();
-    const timer = setInterval(load, 60_000);
+    const timer = setInterval(load, 30_000);
     return () => { live = false; clearInterval(timer); };
   }, [unlocked]);
 
@@ -572,8 +572,8 @@ export default function Wallet() {
       <a href={transactionUrl(item.signature)} target="_blank" rel="noreferrer" className="w-tx">
         <span className="w-tx-icon" data-kind={item.kind}>{item.kind === "received" ? <ArrowDownLeft size={18} /> : item.kind === "activated" ? <ShieldCheck size={18} /> : <ArrowUpRight size={18} />}</span>
         <span className="w-tx-main">
-          <strong>{item.failed ? "Failed" : item.kind === "received" ? "Received" : item.kind === "sent" ? "Sent" : item.kind === "closed" ? "Sent all" : "Vault activated"}</strong>
-          <span>{item.counterparty && item.kind !== "activated" ? `${item.kind === "received" ? "From" : "To"} ${short(item.counterparty)}` : item.time ? new Date(item.time * 1000).toLocaleDateString() : ""}</span>
+          <strong>{item.failed && item.kind === "activated" ? "Activation skipped" : item.failed ? "Failed" : item.kind === "received" ? "Received" : item.kind === "sent" ? "Sent" : item.kind === "closed" ? "Sent all" : "Vault activated"}</strong>
+          <span>{item.failed && item.kind === "activated" ? "Already active · no funds moved" : item.counterparty && item.kind !== "activated" ? `${item.kind === "received" ? "From" : "To"} ${short(item.counterparty)}` : item.time ? new Date(item.time * 1000).toLocaleDateString() : ""}</span>
         </span>
         {item.kind !== "activated" && <span className="w-tx-amount" data-kind={item.kind}>{item.kind === "received" ? "+" : "−"}{formatUnits(item.amount, item.decimals)} {item.symbol}</span>}
       </a>
