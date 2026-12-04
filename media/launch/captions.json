@@ -1,0 +1,701 @@
+[
+  {
+    "start": 0,
+    "end": 3.38,
+    "text": "What if a quantum computer could break the key that guards your crypto?",
+    "wordTimes": [
+      {
+        "text": "What",
+        "start": 0,
+        "end": 0.18
+      },
+      {
+        "text": "if",
+        "start": 0.18,
+        "end": 0.3
+      },
+      {
+        "text": "a",
+        "start": 0.3,
+        "end": 0.42
+      },
+      {
+        "text": "quantum",
+        "start": 0.42,
+        "end": 0.72
+      },
+      {
+        "text": "computer",
+        "start": 0.72,
+        "end": 1.38
+      },
+      {
+        "text": "could",
+        "start": 1.38,
+        "end": 1.62
+      },
+      {
+        "text": "break",
+        "start": 1.62,
+        "end": 1.84
+      },
+      {
+        "text": "the",
+        "start": 1.84,
+        "end": 2
+      },
+      {
+        "text": "key",
+        "start": 2,
+        "end": 2.26
+      },
+      {
+        "text": "that",
+        "start": 2.26,
+        "end": 2.5
+      },
+      {
+        "text": "guards",
+        "start": 2.5,
+        "end": 2.88
+      },
+      {
+        "text": "your",
+        "start": 2.88,
+        "end": 3.04
+      },
+      {
+        "text": "crypto?",
+        "start": 3.04,
+        "end": 3.38
+      }
+    ]
+  },
+  {
+    "start": 4.12,
+    "end": 7.68,
+    "text": "Most Solana wallets rely on elliptic-curve signatures.",
+    "wordTimes": [
+      {
+        "text": "Most",
+        "start": 4.12,
+        "end": 4.76
+      },
+      {
+        "text": "Solana",
+        "start": 4.76,
+        "end": 5.26
+      },
+      {
+        "text": "wallets",
+        "start": 5.26,
+        "end": 5.7
+      },
+      {
+        "text": "rely",
+        "start": 5.7,
+        "end": 6
+      },
+      {
+        "text": "on",
+        "start": 6,
+        "end": 6.2
+      },
+      {
+        "text": "elliptic-curve",
+        "start": 6.2,
+        "end": 7.1
+      },
+      {
+        "text": "signatures.",
+        "start": 7.1,
+        "end": 7.68
+      }
+    ]
+  },
+  {
+    "start": 8.44,
+    "end": 10.6,
+    "text": "Shor's algorithm could one day crack them.",
+    "wordTimes": [
+      {
+        "text": "Shor's",
+        "start": 8.44,
+        "end": 8.74
+      },
+      {
+        "text": "algorithm",
+        "start": 8.74,
+        "end": 9.3
+      },
+      {
+        "text": "could",
+        "start": 9.3,
+        "end": 9.62
+      },
+      {
+        "text": "one",
+        "start": 9.62,
+        "end": 9.86
+      },
+      {
+        "text": "day",
+        "start": 9.86,
+        "end": 10.04
+      },
+      {
+        "text": "crack",
+        "start": 10.04,
+        "end": 10.36
+      },
+      {
+        "text": "them.",
+        "start": 10.36,
+        "end": 10.6
+      }
+    ]
+  },
+  {
+    "start": 11.08,
+    "end": 12.7,
+    "text": "Falqon takes a different path.",
+    "wordTimes": [
+      {
+        "text": "Falqon",
+        "start": 11.08,
+        "end": 11.4
+      },
+      {
+        "text": "takes",
+        "start": 11.4,
+        "end": 11.84
+      },
+      {
+        "text": "a",
+        "start": 11.84,
+        "end": 12
+      },
+      {
+        "text": "different",
+        "start": 12,
+        "end": 12.2
+      },
+      {
+        "text": "path.",
+        "start": 12.2,
+        "end": 12.7
+      }
+    ]
+  },
+  {
+    "start": 13.2,
+    "end": 17.46,
+    "text": "Your SOL lives in a vault that only a Falcon five-twelve signature can unlock…",
+    "wordTimes": [
+      {
+        "text": "Your",
+        "start": 13.2,
+        "end": 13.38
+      },
+      {
+        "text": "SOL",
+        "start": 13.38,
+        "end": 13.7
+      },
+      {
+        "text": "lives",
+        "start": 13.7,
+        "end": 14.02
+      },
+      {
+        "text": "in",
+        "start": 14.02,
+        "end": 14.16
+      },
+      {
+        "text": "a",
+        "start": 14.16,
+        "end": 14.32
+      },
+      {
+        "text": "vault",
+        "start": 14.32,
+        "end": 14.58
+      },
+      {
+        "text": "that",
+        "start": 14.58,
+        "end": 14.9
+      },
+      {
+        "text": "only",
+        "start": 14.9,
+        "end": 15.12
+      },
+      {
+        "text": "a",
+        "start": 15.12,
+        "end": 15.28
+      },
+      {
+        "text": "Falcon",
+        "start": 15.28,
+        "end": 15.62
+      },
+      {
+        "text": "five-twelve",
+        "start": 15.62,
+        "end": 16.24
+      },
+      {
+        "text": "signature",
+        "start": 16.24,
+        "end": 16.7
+      },
+      {
+        "text": "can",
+        "start": 16.7,
+        "end": 17.04
+      },
+      {
+        "text": "unlock…",
+        "start": 17.04,
+        "end": 17.46
+      }
+    ]
+  },
+  {
+    "start": 17.9,
+    "end": 23.62,
+    "text": "a lattice-based scheme selected by NIST, designed to resist known quantum attacks.",
+    "wordTimes": [
+      {
+        "text": "a",
+        "start": 17.9,
+        "end": 18.38
+      },
+      {
+        "text": "lattice-based",
+        "start": 18.38,
+        "end": 19.06
+      },
+      {
+        "text": "scheme",
+        "start": 19.06,
+        "end": 19.58
+      },
+      {
+        "text": "selected",
+        "start": 19.58,
+        "end": 20.12
+      },
+      {
+        "text": "by",
+        "start": 20.12,
+        "end": 20.42
+      },
+      {
+        "text": "NIST,",
+        "start": 20.42,
+        "end": 20.88
+      },
+      {
+        "text": "designed",
+        "start": 21.26,
+        "end": 21.62
+      },
+      {
+        "text": "to",
+        "start": 21.62,
+        "end": 21.88
+      },
+      {
+        "text": "resist",
+        "start": 21.88,
+        "end": 22.22
+      },
+      {
+        "text": "known",
+        "start": 22.22,
+        "end": 22.64
+      },
+      {
+        "text": "quantum",
+        "start": 22.64,
+        "end": 23.04
+      },
+      {
+        "text": "attacks.",
+        "start": 23.04,
+        "end": 23.62
+      }
+    ]
+  },
+  {
+    "start": 24.08,
+    "end": 25.7,
+    "text": "Create a wallet in seconds.",
+    "wordTimes": [
+      {
+        "text": "Create",
+        "start": 24.08,
+        "end": 24.6
+      },
+      {
+        "text": "a",
+        "start": 24.6,
+        "end": 24.74
+      },
+      {
+        "text": "wallet",
+        "start": 24.74,
+        "end": 25.02
+      },
+      {
+        "text": "in",
+        "start": 25.02,
+        "end": 25.28
+      },
+      {
+        "text": "seconds.",
+        "start": 25.28,
+        "end": 25.7
+      }
+    ]
+  },
+  {
+    "start": 26.06,
+    "end": 28.02,
+    "text": "Your keys never leave your device.",
+    "wordTimes": [
+      {
+        "text": "Your",
+        "start": 26.06,
+        "end": 26.52
+      },
+      {
+        "text": "keys",
+        "start": 26.52,
+        "end": 26.86
+      },
+      {
+        "text": "never",
+        "start": 26.86,
+        "end": 27.16
+      },
+      {
+        "text": "leave",
+        "start": 27.16,
+        "end": 27.4
+      },
+      {
+        "text": "your",
+        "start": 27.4,
+        "end": 27.54
+      },
+      {
+        "text": "device.",
+        "start": 27.54,
+        "end": 28.02
+      }
+    ]
+  },
+  {
+    "start": 28.02,
+    "end": 29.86,
+    "text": "Save your encrypted backup.",
+    "wordTimes": [
+      {
+        "text": "Save",
+        "start": 28.02,
+        "end": 28.74
+      },
+      {
+        "text": "your",
+        "start": 28.74,
+        "end": 28.94
+      },
+      {
+        "text": "encrypted",
+        "start": 28.94,
+        "end": 29.4
+      },
+      {
+        "text": "backup.",
+        "start": 29.4,
+        "end": 29.86
+      }
+    ]
+  },
+  {
+    "start": 30.2,
+    "end": 33.46,
+    "text": "Deposit SOL, and your vault activates automatically.",
+    "wordTimes": [
+      {
+        "text": "Deposit",
+        "start": 30.2,
+        "end": 30.82
+      },
+      {
+        "text": "SOL,",
+        "start": 30.82,
+        "end": 31.16
+      },
+      {
+        "text": "and",
+        "start": 31.4,
+        "end": 31.76
+      },
+      {
+        "text": "your",
+        "start": 31.76,
+        "end": 31.92
+      },
+      {
+        "text": "vault",
+        "start": 31.92,
+        "end": 32.2
+      },
+      {
+        "text": "activates",
+        "start": 32.2,
+        "end": 32.86
+      },
+      {
+        "text": "automatically.",
+        "start": 32.86,
+        "end": 33.46
+      }
+    ]
+  },
+  {
+    "start": 34.06,
+    "end": 35.04,
+    "text": "Send it anywhere.",
+    "wordTimes": [
+      {
+        "text": "Send",
+        "start": 34.06,
+        "end": 34.54
+      },
+      {
+        "text": "it",
+        "start": 34.54,
+        "end": 34.7
+      },
+      {
+        "text": "anywhere.",
+        "start": 34.7,
+        "end": 35.04
+      }
+    ]
+  },
+  {
+    "start": 35.4,
+    "end": 36.52,
+    "text": "You sign locally…",
+    "wordTimes": [
+      {
+        "text": "You",
+        "start": 35.4,
+        "end": 35.84
+      },
+      {
+        "text": "sign",
+        "start": 35.84,
+        "end": 36.14
+      },
+      {
+        "text": "locally…",
+        "start": 36.14,
+        "end": 36.52
+      }
+    ]
+  },
+  {
+    "start": 37.16,
+    "end": 38.7,
+    "text": "Solana verifies on-chain…",
+    "wordTimes": [
+      {
+        "text": "Solana",
+        "start": 37.16,
+        "end": 37.68
+      },
+      {
+        "text": "verifies",
+        "start": 37.68,
+        "end": 38.2
+      },
+      {
+        "text": "on-chain…",
+        "start": 38.2,
+        "end": 38.7
+      }
+    ]
+  },
+  {
+    "start": 38.96,
+    "end": 40.62,
+    "text": "and fees are handled for you.",
+    "wordTimes": [
+      {
+        "text": "and",
+        "start": 38.96,
+        "end": 39.38
+      },
+      {
+        "text": "fees",
+        "start": 39.38,
+        "end": 39.74
+      },
+      {
+        "text": "are",
+        "start": 39.74,
+        "end": 39.94
+      },
+      {
+        "text": "handled",
+        "start": 39.94,
+        "end": 40.18
+      },
+      {
+        "text": "for",
+        "start": 40.18,
+        "end": 40.38
+      },
+      {
+        "text": "you.",
+        "start": 40.38,
+        "end": 40.62
+      }
+    ]
+  },
+  {
+    "start": 41.26,
+    "end": 45.16,
+    "text": "Every line is open source, and the program is a verified build.",
+    "wordTimes": [
+      {
+        "text": "Every",
+        "start": 41.26,
+        "end": 41.86
+      },
+      {
+        "text": "line",
+        "start": 41.86,
+        "end": 42.16
+      },
+      {
+        "text": "is",
+        "start": 42.16,
+        "end": 42.36
+      },
+      {
+        "text": "open",
+        "start": 42.36,
+        "end": 42.58
+      },
+      {
+        "text": "source,",
+        "start": 42.58,
+        "end": 43.02
+      },
+      {
+        "text": "and",
+        "start": 43.26,
+        "end": 43.5
+      },
+      {
+        "text": "the",
+        "start": 43.5,
+        "end": 43.62
+      },
+      {
+        "text": "program",
+        "start": 43.62,
+        "end": 44
+      },
+      {
+        "text": "is",
+        "start": 44,
+        "end": 44.26
+      },
+      {
+        "text": "a",
+        "start": 44.26,
+        "end": 44.36
+      },
+      {
+        "text": "verified",
+        "start": 44.36,
+        "end": 44.74
+      },
+      {
+        "text": "build.",
+        "start": 44.74,
+        "end": 45.16
+      }
+    ]
+  },
+  {
+    "start": 45.58,
+    "end": 47.92,
+    "text": "Don't trust. Verify.",
+    "wordTimes": [
+      {
+        "text": "Don't",
+        "start": 45.58,
+        "end": 45.9
+      },
+      {
+        "text": "trust.",
+        "start": 45.9,
+        "end": 46.24
+      },
+      {
+        "text": "Verify.",
+        "start": 47.2,
+        "end": 47.92
+      }
+    ]
+  },
+  {
+    "start": 48.46,
+    "end": 51.12,
+    "text": "Falqon. Built for the quantum era.",
+    "wordTimes": [
+      {
+        "text": "Falqon.",
+        "start": 48.46,
+        "end": 48.9
+      },
+      {
+        "text": "Built",
+        "start": 49.46,
+        "end": 49.9
+      },
+      {
+        "text": "for",
+        "start": 49.9,
+        "end": 50.14
+      },
+      {
+        "text": "the",
+        "start": 50.14,
+        "end": 50.26
+      },
+      {
+        "text": "quantum",
+        "start": 50.26,
+        "end": 50.66
+      },
+      {
+        "text": "era.",
+        "start": 50.66,
+        "end": 51.12
+      }
+    ]
+  }
+]

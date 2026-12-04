@@ -1,8 +1,53 @@
-import { brand } from "../packages/config";
+import { ArrowUpRight } from "lucide-react";
+import { useEffect, useState } from "react";
+import { brand, falqMarket } from "../packages/config";
 import { Button } from "./ui/button";
+
+const standardUsd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const fractionalUsd = new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", maximumSignificantDigits: 4,
+});
+
+function MarketBar() {
+  const [priceLabel, setPriceLabel] = useState("Loading price…");
+
+  useEffect(() => {
+    const subscription = new AbortController();
+    const update = async () => {
+      if (document.hidden) return;
+      try {
+        const signal = AbortSignal.any([subscription.signal, AbortSignal.timeout(8000)]);
+        const response = await fetch(falqMarket.pricePath, { signal });
+        if (!response.ok) throw new Error("Price unavailable");
+        const { priceUsd } = await response.json() as { priceUsd: number };
+        if (!Number.isFinite(priceUsd) || priceUsd <= 0) throw new Error("Invalid price");
+        if (!subscription.signal.aborted) {
+          setPriceLabel((priceUsd < 1 ? fractionalUsd : standardUsd).format(priceUsd));
+        }
+      } catch {
+        if (!subscription.signal.aborted) setPriceLabel("Price unavailable");
+      }
+    };
+
+    void update();
+    const timer = window.setInterval(update, falqMarket.refreshSeconds * 1000);
+    return () => {
+      window.clearInterval(timer);
+      subscription.abort();
+    };
+  }, []);
+
+  return <a className="market-bar" href={falqMarket.chartUrl} target="_blank" rel="noreferrer">
+    <strong>{falqMarket.ticker}</strong>
+    <span className="market-price">{priceLabel}</span>
+    <span className="market-chart">View chart <ArrowUpRight size={14} aria-hidden="true" /></span>
+    <span className="sr-only"> (opens in a new tab)</span>
+  </a>;
+}
 
 export function SiteHeader({ path }: { path: string }) {
   return <header className="site-head">
+    <MarketBar />
     <div className="shell head-inner">
       <a className="wordmark" href="/" aria-label="Falqon home"><img src={brand.wordmark} alt="" width="123" height="30" /></a>
       <nav aria-label="Main navigation">

@@ -6,7 +6,9 @@ export const VAULT_MAGIC = new TextEncoder().encode("FALQON02");
 export const SIGNATURE_SIZE = 666;
 export const WITHDRAW_SOL = 1;
 export const CLOSE_VAULT = 2;
-export type VaultInstruction = typeof WITHDRAW_SOL | typeof CLOSE_VAULT;
+export const WITHDRAW_TOKEN = 3;
+export const MAX_TOKEN_REIMBURSEMENT = 2_500_000n;
+export type VaultInstruction = typeof WITHDRAW_SOL | typeof CLOSE_VAULT | typeof WITHDRAW_TOKEN;
 export const PROTOCOL_VERSION = 2;
 export type VaultVersion = typeof PROTOCOL_VERSION;
 export const MAX_REIMBURSEMENT = 100_000n;
@@ -33,7 +35,7 @@ export function formatSol(value: bigint) {
 
 export function withdrawalFields(request: Withdrawal) {
   const reimbursement = request.reimbursement ?? 0n;
-  if (reimbursement > MAX_REIMBURSEMENT) throw new Error("Fee reimbursement exceeds the protocol cap.");
+  if (reimbursement > MAX_TOKEN_REIMBURSEMENT) throw new Error("Fee reimbursement exceeds the protocol cap.");
   const result = new Uint8Array(32);
   const view = new DataView(result.buffer);
   [request.amount, request.nonce, request.expires, reimbursement].forEach((value, index) => {
@@ -71,4 +73,19 @@ export function decodeVault(data: Uint8Array, fingerprint: Uint8Array, domain: U
   const version: VaultVersion = PROTOCOL_VERSION;
   const nonce = new DataView(data.buffer, data.byteOffset, data.byteLength).getBigUint64(8, true);
   return { nonce, version };
+}
+
+/** Token withdrawal intent: base intent with instruction 3 and asset type 1, then mint and token program (242 bytes). */
+export function encodeTokenIntent(
+  request: Withdrawal, domain: Uint8Array, program: Uint8Array, vault: Uint8Array, recipient: Uint8Array,
+  mint: Uint8Array, tokenProgram: Uint8Array,
+) {
+  if (mint.length !== 32 || tokenProgram.length !== 32) throw new Error("Mint and token program must be 32 bytes.");
+  const base = encodeIntent(request, domain, program, vault, recipient, PROTOCOL_VERSION, WITHDRAW_TOKEN as VaultInstruction);
+  base[144] = 1;
+  const bytes = new Uint8Array(242);
+  bytes.set(base);
+  bytes.set(mint, 178);
+  bytes.set(tokenProgram, 210);
+  return bytes;
 }

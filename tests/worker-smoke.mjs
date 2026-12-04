@@ -27,9 +27,42 @@ for (const [path, heading] of routes) {
   assert.equal(reply.headers.get("x-content-type-options"), "nosniff");
   const html = await reply.text();
   assert.match(html, heading);
+  // The wallet is a standalone app without the marketing header (and its market bar).
+  if (path !== "/wallet") assert.match(html, /class="market-bar" href="https:\/\/dexscreener\.com\/solana\/csmnxon8fnnmfe28zliuyerpkwbb4xvurmktwwinn5dd"/);
   for (const [script] of html.matchAll(/<script\b[^>]*>/g)) {
     assert.match(script, /\bsrc=|\btype="application\/json"/, "CSP disallows an executable inline script");
   }
   if (path === "/") assert.match(html, /aria-label="Wallet authorization comparison"/);
   console.log(`${path} — served by the built worker module`);
+}
+
+const priceUrl = "https://falqon.invalid/api/falq-price";
+const fetchUpstream = globalThis.fetch;
+const pair = {
+  chainId: "solana",
+  pairAddress: "CSmnXon8fnNmFe28zLiuYerPKwbb4XVuRMkTwwinN5dd",
+  baseToken: { symbol: "FALQ" },
+  priceUsd: "0.000089123",
+};
+try {
+  globalThis.fetch = async (url) => {
+    assert.equal(url, `https://api.dexscreener.com/latest/dex/pairs/solana/${pair.pairAddress.toLowerCase()}`);
+    return Response.json({ pairs: [{ ...pair, baseToken: { symbol: "OTHER" } }, pair] });
+  };
+  const price = await worker.fetch(new Request(priceUrl), env, context);
+  assert.equal(price.status, 200);
+  assert.deepEqual(await price.json(), { priceUsd: 0.000089123 });
+  assert.equal(price.headers.get("cache-control"), "public, max-age=30");
+
+  globalThis.fetch = async () => Response.json({ pairs: [{ ...pair, priceUsd: null }] });
+  const unavailable = await worker.fetch(new Request(priceUrl), env, context);
+  assert.equal(unavailable.status, 503);
+  assert.equal(unavailable.headers.get("cache-control"), "no-store");
+
+  const rejected = await worker.fetch(new Request(priceUrl, { method: "POST" }), env, context);
+  assert.equal(rejected.status, 405);
+  assert.equal(rejected.headers.get("allow"), "GET");
+  console.log("/api/falq-price — pair, cache, unavailable price and GET-only behavior");
+} finally {
+  globalThis.fetch = fetchUpstream;
 }

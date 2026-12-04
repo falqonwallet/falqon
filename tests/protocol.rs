@@ -4,6 +4,17 @@ mod protocol;
 use protocol::{can_close, initial_nonce, Withdrawal, CLOSE_VAULT, WITHDRAW_SOL};
 
 #[test]
+fn golden_token_intent() {
+    let request = Withdrawal { amount: 1_000_000, nonce: 256, expires: 777, reimbursement: 2_049_280 };
+    let actual: String = request
+        .token_intent(&[17; 32], &[34; 32], &[51; 32], &[68; 32], &[85; 32], &[102; 32])
+        .iter()
+        .map(|value| format!("{value:02x}"))
+        .collect();
+    assert_eq!(actual, include_str!("fixtures/token-withdrawal-v2.hex").trim());
+}
+
+#[test]
 fn golden_intents() {
     let raw = [
         0x40, 0x42, 0x0f, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 9, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -29,7 +40,7 @@ fn golden_intents() {
     assert!(Withdrawal::from_wire(&raw[..31]).is_none());
     assert!(Withdrawal::from_wire(&[0; 33]).is_none());
     let mut costly = raw;
-    costly[24..32].copy_from_slice(&100_001u64.to_le_bytes());
+    costly[24..32].copy_from_slice(&2_500_001u64.to_le_bytes());
     assert!(Withdrawal::from_wire(&costly).is_none(), "reimbursement above the cap");
     let mut paid = raw;
     paid[24..32].copy_from_slice(&5_000u64.to_le_bytes());

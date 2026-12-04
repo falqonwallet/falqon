@@ -1,6 +1,7 @@
 import handler from "vinext/server/fetch-handler";
-import { deployment } from "../packages/config";
-import { handleRelay, handleRpc, type RelayEnv } from "./relay";
+import { deployment, falqMarket } from "../packages/config";
+import { handleFalqPrice } from "./falq-price";
+import { handlePrice, handleRelay, handleRpc, type RelayEnv } from "./relay";
 
 // Cloudflare Workers global (absent in plain Node, e.g. the smoke test).
 declare const HTMLRewriter: {
@@ -32,7 +33,11 @@ export default {
         ? await handleRelay(args[0] as Request, (args[1] ?? {}) as RelayEnv)
         : url.pathname === "/api/rpc"
           ? await handleRpc(args[0] as Request, (args[1] ?? {}) as RelayEnv)
-        : await handler.fetch(...args);
+          : url.pathname === "/api/price"
+            ? await handlePrice()
+          : url.pathname === falqMarket.pricePath
+            ? await handleFalqPrice(args[0] as Request)
+            : await handler.fetch(...args);
     // Set <html lang="en"> here: a custom pages/_document breaks vinext dev script injection.
     const html = response.headers.get("content-type")?.includes("text/html") && typeof HTMLRewriter !== "undefined";
     const body = html

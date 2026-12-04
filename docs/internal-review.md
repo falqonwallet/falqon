@@ -114,3 +114,24 @@ The only safe retirement path:
 3. Keep the program alive while any vault holds funds.
 
 A deployed, rent-exempt program costs nothing to keep running.
+
+
+## Addendum: SPL token support (4 December 2026, internal review, not an audit)
+
+New instruction `WITHDRAW_TOKEN` (3). Accounts: vault, vault ATA, mint, recipient ATA, recipient, token program, fee payer (signer).
+
+**What is enforced:**
+- **Token programs:** Token or Token-2022 only; the mint must be owned by that program.
+- **Canonical accounts:** the source must be the canonical ATA of the vault and the destination the canonical ATA of the recipient. Both must hold this mint and be owned by the expected owners.
+- **Intent:** a 242-byte token intent = the 178-byte base (instruction 3, asset type 1) + mint + token program, so a signature cannot be reused for another mint, another token program, or SOL. A cross-language vector lives in `tests/fixtures/token-withdrawal-v2.hex`.
+- **Shared nonce:** the same vault nonce as SOL.
+- **Transfer:** `transfer_checked` CPI signed by the vault PDA, then the nonce write and the reimbursement.
+- **Reimbursement:** mandatory, capped at 2,500,000 lamports (it covers a recipient ATA the relayer creates in the same transaction). SOL withdrawals and closes keep the separate 100,000-lamport cap, enforced in the program.
+- **Fail-safe mints:** mints with transfer hooks fail safely (extra accounts are not supplied).
+
+**Verified:**
+- `tests/localnet-token.ts` passes locally and on devnet for Token-2022 and Token. It rejects an altered amount, another mint, a SOL signature replayed as token, a wrong key, a non-canonical destination, the fee payer moving tokens directly, the SOL path using the token cap, and a replay.
+- Transaction: 1,108 bytes; ~202–222k CU.
+- Devnet UI E2E: a token send that creates the recipient account; incoming and outgoing token activity is shown.
+
+**Residual risk:** the relayer quotes ATA rent for 165 B (Token) or 170 B (Token-2022) accounts. If a mint requires larger accounts, the relayer is under-reimbursed; users are never overcharged beyond the quoted, signed amount.

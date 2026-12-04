@@ -1,7 +1,7 @@
 import { Buffer } from "buffer";
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import {
-  CLOSE_VAULT, decodeVault, encodeIntent, PROTOCOL_VERSION, VAULT_SEED, VAULT_SIZE, withdrawalFields, WITHDRAW_SOL,
+  CLOSE_VAULT, decodeVault, encodeIntent, encodeTokenIntent, PROTOCOL_VERSION, WITHDRAW_TOKEN, VAULT_SEED, VAULT_SIZE, withdrawalFields, WITHDRAW_SOL,
   type VaultInstruction, type VaultVersion, type Withdrawal,
 } from "./protocol.ts";
 import { padSignature } from "../falcon/index.ts";
@@ -116,4 +116,52 @@ export async function airdropFeePayer(chain: Chain, payer: PublicKey) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   throw new Error("Airdrop confirmation timed out. Check the fee payer balance before retrying.");
+}
+
+// ---------------------------------------------------------------- SPL tokens
+
+export const TOKEN_PROGRAM = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+export const TOKEN_2022_PROGRAM = new PublicKey("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+export const ASSOCIATED_TOKEN_PROGRAM = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+
+export function associatedTokenAddress(owner: PublicKey, mint: PublicKey, tokenProgram: PublicKey) {
+  return PublicKey.findProgramAddressSync([owner.toBuffer(), tokenProgram.toBuffer(), mint.toBuffer()], ASSOCIATED_TOKEN_PROGRAM)[0];
+}
+
+/** Idempotent associated-token-account creation (works for off-curve owners such as the vault PDA). */
+export function createAssociatedTokenIx(payer: PublicKey, owner: PublicKey, mint: PublicKey, tokenProgram: PublicKey) {
+  return new TransactionInstruction({
+    programId: ASSOCIATED_TOKEN_PROGRAM,
+    keys: [
+      { pubkey: payer, isWritable: true, isSigner: true },
+      { pubkey: associatedTokenAddress(owner, mint, tokenProgram), isWritable: true, isSigner: false },
+      { pubkey: owner, isWritable: false, isSigner: false },
+      { pubkey: mint, isWritable: false, isSigner: false },
+      { pubkey: SystemProgram.programId, isWritable: false, isSigner: false },
+      { pubkey: tokenProgram, isWritable: false, isSigner: false },
+    ],
+    data: Buffer.from([1]),
+  });
+}
+
+export function tokenIntent(chain: Chain, recipient: PublicKey, mint: PublicKey, tokenProgram: PublicKey, request: Withdrawal) {
+  return encodeTokenIntent(request, chain.deploymentDomain, chain.program.toBytes(), chain.vault.toBytes(), recipient.toBytes(), mint.toBytes(), tokenProgram.toBytes());
+}
+
+export function withdrawTokenIx(chain: Chain, recipient: PublicKey, mint: PublicKey, tokenProgram: PublicKey, request: Withdrawal, signature: Uint8Array, feePayer: PublicKey) {
+  if (chain.vault.equals(recipient)) throw new Error("Recipient must differ from the vault.");
+  if ((request.reimbursement ?? 0n) <= 0n) throw new Error("Token transfers repay the fee payer.");
+  return new TransactionInstruction({
+    programId: chain.program,
+    keys: [
+      { pubkey: chain.vault, isWritable: true, isSigner: false },
+      { pubkey: associatedTokenAddress(chain.vault, mint, tokenProgram), isWritable: true, isSigner: false },
+      { pubkey: mint, isWritable: false, isSigner: false },
+      { pubkey: associatedTokenAddress(recipient, mint, tokenProgram), isWritable: true, isSigner: false },
+      { pubkey: recipient, isWritable: false, isSigner: false },
+      { pubkey: tokenProgram, isWritable: false, isSigner: false },
+      { pubkey: feePayer, isWritable: true, isSigner: true },
+    ],
+    data: Buffer.concat([Buffer.from([WITHDRAW_TOKEN]), Buffer.from(withdrawalFields(request)), Buffer.from(padSignature(signature))]),
+  });
 }

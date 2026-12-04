@@ -1,3 +1,24 @@
+const marketPairPath = "solana/csmnxon8fnnmfe28zliuyerpkwbb4xvurmktwwinn5dd";
+
+export const falqMarket = {
+  ticker: "FALQ",
+  pairPath: marketPairPath,
+  chartUrl: `https://dexscreener.com/${marketPairPath}`,
+  feedUrl: `https://api.dexscreener.com/latest/dex/pairs/${marketPairPath}`,
+  pricePath: "/api/falq-price",
+  refreshSeconds: 30,
+} as const;
+
+/** Default token shown in every wallet (Token-2022, metadata-only extensions, no mint or freeze authority). */
+export const falqToken = {
+  mint: "Fp2Gh2eG6LzEdmVUhdi9abSSmW3tfMmtgJmJgcj2pump",
+  tokenProgram: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  symbol: "FALQ",
+  name: "Falqon",
+  decimals: 6,
+  icon: "/tokens/falq.png",
+} as const;
+
 export const brand = {
   name: "Falqon",
   product: "Falqon Wallet",

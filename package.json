@@ -23,7 +23,8 @@
     "test:localnet": "node tests/localnet.ts",
     "assets:fonts": "node scripts/sync-fonts.mjs",
     "build:vault": "bash scripts/build-vault.sh",
-    "budget:mainnet": "node --experimental-strip-types scripts/mainnet-budget.mjs"
+    "budget:mainnet": "node --experimental-strip-types scripts/mainnet-budget.mjs",
+    "showcase": "node scripts/capture-showcase.mjs"
   },
   "dependencies": {
     "@solana/web3.js": "1.99.0",

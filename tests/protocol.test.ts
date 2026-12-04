@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ComputeBudgetProgram, Keypair, Transaction } from "@solana/web3.js";
 import { closeVaultIx, COMPUTE_LIMIT, initializeIx, PACKET_LIMIT, withdrawIx, type Chain } from "../packages/sdk/client.ts";
-import { CLOSE_VAULT, decodeVault, encodeIntent, formatSol, parseSol, VAULT_MAGIC, VAULT_SIZE } from "../packages/sdk/protocol.ts";
+import { CLOSE_VAULT, decodeVault, encodeIntent, encodeTokenIntent, formatSol, parseSol, VAULT_MAGIC, VAULT_SIZE } from "../packages/sdk/protocol.ts";
 
 const filled = (value: number) => new Uint8Array(32).fill(value);
 
@@ -65,4 +65,12 @@ test("signed legacy transaction sizes include all account keys, signature and bl
   });
   t.diagnostic(`Initialize ${sizes[0]} bytes; withdraw ${sizes[1]} bytes; close ${sizes[2]} bytes`);
   assert.deepEqual(sizes, [1175, 975, 975]);
+});
+
+test("Rust and TypeScript use the same token withdrawal intent", () => {
+  const filled32 = (value: number) => new Uint8Array(32).fill(value);
+  const wire = encodeTokenIntent({ amount: 1_000_000n, nonce: 256n, expires: 777n, reimbursement: 2_049_280n },
+    filled32(17), filled32(34), filled32(51), filled32(68), filled32(85), filled32(102));
+  assert.equal(wire.length, 242);
+  assert.equal(Buffer.from(wire).toString("hex"), readFileSync(new URL("./fixtures/token-withdrawal-v2.hex", import.meta.url), "utf8").trim());
 });

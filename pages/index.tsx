@@ -1,5 +1,6 @@
 import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { ArchitectureVisual } from "../components/hero/architecture-visual";
+import { WalletShowcase } from "../components/showcase";
 import { FalconPipeline, LatticeDiagram, SystemDiagram } from "../components/technology/diagrams";
 import { Button } from "../components/ui/button";
 import { brand, deployment, programUrl } from "../packages/config";
@@ -39,6 +40,7 @@ export default function Landing() {
         <ArchitectureVisual />
       </div>
     </section>
+    <WalletShowcase />
     <section className="shell section two-col" id="technology" aria-labelledby="threat-title">
       <div><p className="tech-index">01</p><h2 id="threat-title">The quantum problem</h2></div>
       <div>

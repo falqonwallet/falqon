@@ -2,9 +2,14 @@ pub const DOMAIN_PREFIX: &[u8; 14] = b"FALQON-INTENT\0";
 pub const INTENT_SIZE: usize = 178;
 pub const WITHDRAW_SOL: u8 = 1;
 pub const CLOSE_VAULT: u8 = 2;
+pub const WITHDRAW_TOKEN: u8 = 3;
+pub const ASSET_TOKEN: u8 = 1;
+pub const TOKEN_INTENT_SIZE: usize = INTENT_SIZE + 64;
 pub const MAX_EXPIRY_SLOTS: u64 = 450;
-/// Upper bound on the signed fee reimbursement paid to the transaction fee payer (0.0001 SOL).
+/// Upper bound on the signed fee reimbursement for SOL withdrawals and closes (0.0001 SOL).
 pub const MAX_REIMBURSEMENT: u64 = 100_000;
+/// Token transfers may also repay the rent of a recipient token account the relayer created (~0.00204 SOL).
+pub const MAX_TOKEN_REIMBURSEMENT: u64 = 2_500_000;
 pub const WIRE_FIELDS: usize = 32;
 pub const PROTOCOL_VERSION: u8 = 2;
 const GENERATION_STRIDE: u64 = 1 << 24;
@@ -34,7 +39,7 @@ impl Withdrawal {
             return None;
         }
         let reimbursement = u64::from_le_bytes(data[24..32].try_into().ok()?);
-        if reimbursement > MAX_REIMBURSEMENT {
+        if reimbursement > MAX_TOKEN_REIMBURSEMENT {
             return None;
         }
         Some(Self {
@@ -78,6 +83,26 @@ impl Withdrawal {
         bytes[161..169].copy_from_slice(&self.expires.to_le_bytes());
         bytes[169] = u8::from(self.reimbursement > 0);
         bytes[170..178].copy_from_slice(&self.reimbursement.to_le_bytes());
+        bytes
+    }
+
+    /// Token withdrawal intent: the 178-byte base with instruction 3 and asset type 1, followed by
+    /// the mint and the token program, so a signature binds exactly one token on one token program.
+    #[allow(clippy::too_many_arguments)]
+    pub fn token_intent(
+        self,
+        domain: &[u8; 32],
+        program: &[u8; 32],
+        vault: &[u8; 32],
+        recipient: &[u8; 32],
+        mint: &[u8; 32],
+        token_program: &[u8; 32],
+    ) -> [u8; TOKEN_INTENT_SIZE] {
+        let mut bytes = [0; TOKEN_INTENT_SIZE];
+        bytes[..INTENT_SIZE].copy_from_slice(&self.intent(WITHDRAW_TOKEN, domain, program, vault, recipient));
+        bytes[144] = ASSET_TOKEN;
+        bytes[INTENT_SIZE..INTENT_SIZE + 32].copy_from_slice(mint);
+        bytes[INTENT_SIZE + 32..].copy_from_slice(token_program);
         bytes
     }
 }

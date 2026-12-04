@@ -1,25 +1,54 @@
 import Head from "next/head";
 import { PublicKey } from "@solana/web3.js";
-import { ArrowDownLeft, ArrowUpRight, Check, Copy, Download, Eye, EyeOff, LockKeyhole, ShieldCheck, Upload } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  ArrowDownLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, Clock, Copy, Download, ExternalLink, Eye, EyeOff,
+  Image as ImageIcon, LockKeyhole, QrCode, Settings, ShieldCheck, Upload, Wallet as WalletIcon, X,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
-import { deployment, transactionUrl } from "../packages/config";
+import { brand, deployment, falqMarket, falqToken, programUrl, transactionUrl } from "../packages/config";
 import { decryptBackup, encryptBackup, walletStorage, type WalletSecrets } from "../packages/falcon/backup";
 import { loadFalcon, padSignature } from "../packages/falcon";
-import { openChain, readVault, vaultIntent, type Chain } from "../packages/sdk/client";
-import { CLOSE_VAULT, equalBytes, formatSol, parseSol, RELAY_REIMBURSEMENT, VAULT_SIZE, WITHDRAW_SOL, type VaultInstruction } from "../packages/sdk/protocol";
+import { openChain, readVault, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, tokenIntent, vaultIntent, type Chain } from "../packages/sdk/client";
+import { CLOSE_VAULT, equalBytes, formatSol, parseSol, RELAY_REIMBURSEMENT, VAULT_SIZE, WITHDRAW_SOL, WITHDRAW_TOKEN, type VaultInstruction } from "../packages/sdk/protocol";
 
 type Vault = Awaited<ReturnType<typeof readVault>>;
 type Snapshot = { chain: Chain; vault: Vault; lamports: bigint; rent: bigint; history: Awaited<ReturnType<Chain["connection"]["getSignaturesForAddress"]>> };
-type Review = { to: string; amount: bigint; instruction: VaultInstruction; nonce: bigint };
+type TokenHolding = { mint: string; program: string; account?: string; amount: bigint; decimals: number; symbol: string; name: string; icon?: string };
+type Review = { to: string; amount: bigint; instruction: VaultInstruction; nonce: bigint; asset: TokenHolding | null; reimbursement: bigint; createsAccount: boolean };
 type Stage = "welcome" | "create" | "restore" | "unlock";
+type Tab = "wallet" | "collectibles" | "activity" | "settings";
+type Sheet = null | "send" | "receive" | "close";
+type Progress = null | "signing" | "submitting" | "confirming" | "done";
+type Activity = { signature: string; time: number | null; kind: "received" | "sent" | "activated" | "closed" | "other"; amount: bigint; counterparty?: string; failed: boolean; symbol: string; decimals: number };
 
 const BACKUP_CHALLENGE = new TextEncoder().encode("Falqon wallet backup verification v1");
 const IDLE_MS = 5 * 60_000;
 const POLL_MS = 15_000;
+const TABS: Array<{ id: Tab; label: string; icon: ReactNode }> = [
+  { id: "wallet", label: "Wallet", icon: <WalletIcon size={20} /> },
+  { id: "collectibles", label: "Collectibles", icon: <ImageIcon size={20} /> },
+  { id: "activity", label: "Activity", icon: <Clock size={20} /> },
+  { id: "settings", label: "Settings", icon: <Settings size={20} /> },
+];
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Something went wrong. Try again.";
-const short = (value: string) => `${value.slice(0, 6)}…${value.slice(-6)}`;
+const short = (value: string, size = 4) => `${value.slice(0, size)}…${value.slice(-size)}`;
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+const formatUnits = (value: bigint, decimals: number) => {
+  if (decimals === 9) return formatSol(value);
+  const base = 10n ** BigInt(decimals);
+  const fraction = (value % base).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return `${(value / base).toLocaleString("en-US")}${fraction ? `.${fraction}` : ""}`;
+};
+function parseUnits(value: string, decimals: number) {
+  if (!new RegExp(`^\\d{1,20}(\\.\\d{1,${decimals}})?$`).test(value)) throw new Error(`Enter an amount with up to ${decimals} decimal places.`);
+  const [whole, fraction = ""] = value.split(".");
+  const amount = BigInt(whole) * 10n ** BigInt(decimals) + BigInt(fraction.padEnd(decimals, "0") || "0");
+  if (amount === 0n) throw new Error("Enter an amount greater than zero.");
+  return amount;
+}
+const usd = (sol: bigint, price: number | null) => price === null ? null
+  : (Number(sol) / 1e9 * price).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 function erase(keys: WalletSecrets | null) {
   keys?.secretKey.fill(0);
@@ -56,7 +85,7 @@ async function relay(body?: Record<string, string>) {
 }
 
 async function confirm(chain: Chain, signature: string) {
-  for (let attempt = 0; attempt < 60; attempt++) {
+  for (let attempt = 0; attempt < 90; attempt++) {
     const { value: [status] } = await chain.connection.getSignatureStatuses([signature], { searchTransactionHistory: true });
     if (status?.err) throw new Error("The transaction failed on-chain. No funds moved.");
     if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") return;
@@ -65,9 +94,48 @@ async function confirm(chain: Chain, signature: string) {
   throw new Error("Confirmation is taking longer than usual. Check Activity before retrying.");
 }
 
+/** Reads real transactions (vault and its token accounts) and describes them from the vault's point of view. */
+async function loadActivity(chain: Chain, history: Snapshot["history"], symbols: Map<string, string>): Promise<Activity[]> {
+  const vault = chain.vault.toBase58();
+  const items = await Promise.all(history.slice(0, 15).map(async (entry): Promise<Activity> => {
+    const base = { signature: entry.signature, time: entry.blockTime ?? null, failed: Boolean(entry.err), amount: 0n, symbol: "SOL", decimals: 9 };
+    try {
+      const tx = await chain.connection.getTransaction(entry.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+      if (!tx?.meta) return { ...base, kind: "other" };
+      const meta = tx.meta;
+      // Token movements of accounts owned by the vault take priority over the small SOL fee repayment.
+      const pre = new Map((meta.preTokenBalances ?? []).map((b) => [b.accountIndex, b]));
+      for (const post of meta.postTokenBalances ?? []) {
+        if (post.owner !== vault) continue;
+        const delta = BigInt(post.uiTokenAmount.amount) - BigInt(pre.get(post.accountIndex)?.uiTokenAmount.amount ?? "0");
+        if (delta === 0n) continue;
+        const other = (meta.postTokenBalances ?? []).find((b) => b.mint === post.mint && b.owner !== vault);
+        const symbol = symbols.get(post.mint) ?? short(post.mint);
+        return { ...base, kind: delta > 0n ? "received" : "sent", amount: delta > 0n ? delta : -delta, counterparty: other?.owner, symbol, decimals: post.uiTokenAmount.decimals };
+      }
+      const keys = tx.transaction.message.getAccountKeys().staticAccountKeys.map((key) => key.toBase58());
+      const index = keys.indexOf(vault);
+      if (index < 0) return { ...base, kind: "other" };
+      const changes = keys.map((key, i) => ({ key, change: BigInt(meta.postBalances[i]) - BigInt(meta.preBalances[i]) }));
+      const delta = changes[index].change;
+      if (delta > 0n) {
+        const from = changes.filter((_, i) => i !== index).sort((a, b) => (a.change < b.change ? -1 : 1))[0];
+        return { ...base, kind: "received", amount: delta, counterparty: from?.key };
+      }
+      if (delta < 0n) {
+        const to = changes.filter((_, i) => i !== index && i !== 0).sort((a, b) => (a.change > b.change ? -1 : 1))[0];
+        const closed = meta.postBalances[index] === 0;
+        return { ...base, kind: closed ? "closed" : "sent", amount: to && to.change > 0n ? to.change : -delta, counterparty: to?.key };
+      }
+      return { ...base, kind: "activated" };
+    } catch { return { ...base, kind: "other" }; }
+  }));
+  return items;
+}
+
 function FileDrop({ name }: { name: string }) {
   const [label, setLabel] = useState("");
-  return <label className="drop">
+  return <label className="w-drop">
     <Upload size={18} aria-hidden="true" />
     <span>{label || "Choose falqon-backup.json"}</span>
     <input required type="file" name={name} accept="application/json,.json" onChange={(event) => setLabel(event.currentTarget.files?.[0]?.name ?? "")} />
@@ -76,17 +144,21 @@ function FileDrop({ name }: { name: string }) {
 
 function Password({ name = "password", label = "Password", create = false }: { name?: string; label?: string; create?: boolean }) {
   const [shown, setShown] = useState(false);
-  return <label className="field">
+  return <label className="w-field">
     <span>{label}</span>
-    <span className="field-row">
+    <span className="w-field-row">
       <input required name={name} type={shown ? "text" : "password"} minLength={create ? 12 : undefined} maxLength={1024}
         autoComplete={create ? "new-password" : "current-password"} />
-      <button type="button" className="field-toggle" onClick={() => setShown(!shown)} aria-label={shown ? "Hide password" : "Show password"}>
+      <button type="button" onClick={() => setShown(!shown)} aria-label={shown ? "Hide password" : "Show password"}>
         {shown ? <EyeOff size={17} /> : <Eye size={17} />}
       </button>
     </span>
-    {create && <small>At least 12 characters. There is no reset: write it down.</small>}
+    {create && <small>At least 12 characters. There is no reset, so write it down.</small>}
   </label>;
+}
+
+function Row({ label, value, mono, action }: { label: string; value: ReactNode; mono?: boolean; action?: ReactNode }) {
+  return <div className="w-row"><span>{label}</span><span className={mono ? "w-mono" : undefined}>{value}</span>{action}</div>;
 }
 
 export default function Wallet() {
@@ -102,14 +174,23 @@ export default function Wallet() {
   const [downloaded, setDownloaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [message, setMessage] = useState("");
+  const [activity, setActivity] = useState<Activity[] | null>(null);
+  const [price, setPrice] = useState<number | null>(null);
+  const [falqPrice, setFalqPrice] = useState<number | null>(null);
+  const [tokens, setTokens] = useState<TokenHolding[] | null>(null);
+  const [asset, setAsset] = useState<string>("SOL");
   const [error, setError] = useState("");
-  const [signature, setSignature] = useState("");
-  const [sending, setSending] = useState(false);
+  const [toast, setToast] = useState("");
+  const [tab, setTab] = useState<Tab>("wallet");
+  const [sheet, setSheet] = useState<Sheet>(null);
   const [review, setReview] = useState<Review | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [progress, setProgress] = useState<Progress>(null);
+  const [signature, setSignature] = useState("");
+  const [menu, setMenu] = useState(false);
   const [qr, setQr] = useState("");
   const [fingerprint, setFingerprint] = useState("");
+
+  const notify = useCallback((text: string) => { setToast(text); setTimeout(() => setToast((value) => (value === text ? "" : value)), 3200); }, []);
 
   const lock = useCallback(() => {
     generation.current += 1;
@@ -117,19 +198,22 @@ export default function Wallet() {
     secrets.current = null;
     setUnlocked(false);
     setSnapshot(null);
+    setActivity(null);
+    setSheet(null);
     setReview(null);
-    setSending(false);
+    setProgress(null);
+    setMenu(false);
     setQr("");
-    setSignature("");
     setError("");
     setStage("unlock");
-    setMessage("Wallet locked.");
   }, []);
 
   useEffect(() => {
     let alive = true;
     walletStorage().then((value) => { if (alive) { setEncrypted(value); setStage(value ? "unlock" : "welcome"); setReady(true); } })
       .catch((failure: unknown) => { if (alive) { setError(errorText(failure)); setReady(true); } });
+    const fromHash = window.location.hash.slice(1) as Tab;
+    if (TABS.some((item) => item.id === fromHash)) setTab(fromHash);
     return () => { alive = false; generation.current += 1; erase(secrets.current); };
   }, []);
 
@@ -153,10 +237,33 @@ export default function Wallet() {
   useEffect(() => {
     if (!address) return;
     let live = true;
-    import("qrcode").then(({ toDataURL }) => toDataURL(address, { width: 200, margin: 2 }))
+    import("qrcode").then(({ toDataURL }) => toDataURL(address, { width: 520, margin: 1 }))
       .then((value) => { if (live) setQr(value); }).catch(() => {});
     return () => { live = false; };
   }, [address]);
+
+  // Real SOL/USD price for the portfolio total; hidden if unavailable.
+  useEffect(() => {
+    if (!unlocked) return;
+    let live = true;
+    const load = () => {
+      fetch("/api/price").then((r) => (r.ok ? r.json() : null)).then((data: { usd?: number } | null) => {
+        if (live && typeof data?.usd === "number") setPrice(data.usd);
+      }).catch(() => {});
+      fetch(falqMarket.pricePath).then((r) => (r.ok ? r.json() : null)).then((data: { priceUsd?: number } | null) => {
+        if (live && typeof data?.priceUsd === "number") setFalqPrice(data.priceUsd);
+      }).catch(() => {});
+    };
+    load();
+    const timer = setInterval(load, 60_000);
+    return () => { live = false; clearInterval(timer); };
+  }, [unlocked]);
+
+  function selectTab(next: Tab) {
+    setTab(next);
+    setMenu(false);
+    history.replaceState(null, "", `#${next}`);
+  }
 
   async function run(operation: (assertActive: () => void) => Promise<void>) {
     if (pending.current) return;
@@ -165,45 +272,68 @@ export default function Wallet() {
     const assertActive = () => { if (start !== generation.current) throw new Error("The wallet locked before this finished. Unlock it and try again."); };
     setBusy(true);
     setError("");
-    setMessage("");
     try { await operation(assertActive); }
     catch (failure) { if (start === generation.current) setError(errorText(failure)); }
     finally { pending.current = false; setBusy(false); }
   }
 
   const refresh = useCallback(async (chain: Chain) => {
-    const [vault, lamports, rent, history] = await Promise.all([
+    const [vault, lamports, rent, history, classic, extended] = await Promise.all([
       readVault(chain), chain.connection.getBalance(chain.vault),
       chain.connection.getMinimumBalanceForRentExemption(VAULT_SIZE),
-      chain.connection.getSignaturesForAddress(chain.vault, { limit: 8 }),
+      chain.connection.getSignaturesForAddress(chain.vault, { limit: 12 }),
+      chain.connection.getParsedTokenAccountsByOwner(chain.vault, { programId: TOKEN_PROGRAM }),
+      chain.connection.getParsedTokenAccountsByOwner(chain.vault, { programId: TOKEN_2022_PROGRAM }),
     ]);
-    setSnapshot({ chain, vault, lamports: BigInt(lamports), rent: BigInt(rent), history });
+    const holdings: TokenHolding[] = [
+      ...classic.value.map((entry) => ({ entry, program: TOKEN_PROGRAM.toBase58() })),
+      ...extended.value.map((entry) => ({ entry, program: TOKEN_2022_PROGRAM.toBase58() })),
+    ].map(({ entry, program }) => {
+      const info = (entry.account.data as { parsed: { info: { mint: string; tokenAmount: { amount: string; decimals: number } } } }).parsed.info;
+      const known = info.mint === falqToken.mint;
+      return { mint: info.mint, program, account: entry.pubkey.toBase58(), amount: BigInt(info.tokenAmount.amount), decimals: info.tokenAmount.decimals,
+        symbol: known ? falqToken.symbol : short(info.mint), name: known ? falqToken.name : "Token", icon: known ? falqToken.icon : undefined };
+    });
+    // FALQ is always listed (0 until the wallet holds some); other tokens follow by balance.
+    if (!holdings.some((h) => h.mint === falqToken.mint)) {
+      holdings.push({ mint: falqToken.mint, program: falqToken.tokenProgram, amount: 0n, decimals: falqToken.decimals, symbol: falqToken.symbol, name: falqToken.name, icon: falqToken.icon });
+    }
+    holdings.sort((a, b) => (a.mint === falqToken.mint ? -1 : b.mint === falqToken.mint ? 1 : a.amount > b.amount ? -1 : 1));
+    // Incoming token transfers touch the vault's token accounts, not the vault itself, so merge their history.
+    const extra = await Promise.all(holdings.filter((h) => h.account).slice(0, 6)
+      .map((h) => chain.connection.getSignaturesForAddress(new PublicKey(h.account!), { limit: 8 }).catch(() => [])));
+    const seen = new Set<string>();
+    const merged = [...history, ...extra.flat()].filter((entry) => !seen.has(entry.signature) && seen.add(entry.signature))
+      .sort((a, b) => b.slot - a.slot).slice(0, 15);
+    setSnapshot({ chain, vault, lamports: BigInt(lamports), rent: BigInt(rent), history: merged });
+    setTokens(holdings);
+    loadActivity(chain, merged, new Map(holdings.map((h) => [h.mint, h.symbol]))).then(setActivity).catch(() => setActivity([]));
   }, []);
 
-  // Watch for deposits while unlocked; activate the vault automatically once it holds the rent minimum.
   useEffect(() => {
     if (!unlocked || !verified || !snapshot) return;
     const timer = setInterval(() => { refresh(snapshot.chain).catch(() => {}); }, POLL_MS);
     return () => clearInterval(timer);
   }, [unlocked, verified, snapshot, refresh]);
 
+  // Activate the vault automatically once the address holds the rent minimum.
   useEffect(() => {
     if (!snapshot || snapshot.vault || !verified || !secrets.current || activating.current) return;
     if (snapshot.lamports < snapshot.rent) return;
     activating.current = true;
     const publicKey = b64(secrets.current.publicKey);
     run(async (assertActive) => {
-      setMessage("Activating your vault…");
+      notify("Activating your vault…");
       const { signature: value } = await relay({ action: "init", publicKey });
       await confirm(snapshot.chain, value!);
       assertActive();
-      setMessage("Your vault is active. Your SOL is now protected by Falcon-512.");
+      notify("Your vault is active");
       await refresh(snapshot.chain);
     }).finally(() => { activating.current = false; });
   }, [snapshot, verified, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function connect(keys: WalletSecrets, assertActive: () => void) {
-    setFingerprint(short([...new Uint8Array(await crypto.subtle.digest("SHA-256", keys.publicKey))].map((b) => b.toString(16).padStart(2, "0")).join("")));
+    setFingerprint([...new Uint8Array(await crypto.subtle.digest("SHA-256", keys.publicKey))].map((b) => b.toString(16).padStart(2, "0")).join(""));
     if (!deployment.enabled) return;
     const chain = await openChain(deployment, keys.publicKey);
     assertActive();
@@ -240,7 +370,6 @@ export default function Wallet() {
           await walletStorage(envelope);
           setEncrypted(envelope);
         }
-        // A restored backup is proven by opening it; an existing local wallet was verified when created.
         setVerified(stage !== "create");
         secrets.current = opened;
         opened = null;
@@ -262,205 +391,344 @@ export default function Wallet() {
         await checkKeys(recovered);
         if (!secrets.current || !equalBytes(recovered.publicKey, secrets.current.publicKey)) throw new Error("This backup belongs to a different wallet.");
         setVerified(true);
-        setMessage("Backup verified. Your wallet is ready.");
+        notify("Backup verified");
       } finally { erase(recovered); }
     });
+  }
+
+  function openSheet(next: Sheet) {
+    setSheet(next);
+    setAsset("SOL");
+    setReview(null);
+    setProgress(null);
+    setSignature("");
+    setError("");
+    setMenu(false);
   }
 
   function reviewSend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const everything = form.get("everything") === "on";
+    const everything = sheet === "close";
     return run(async () => {
       if (!snapshot?.vault) throw new Error("Your vault isn’t active yet.");
       let to: PublicKey;
       try { to = new PublicKey(String(form.get("to") ?? "").trim()); } catch { throw new Error("Enter a valid Solana address."); }
-      if (to.equals(snapshot.chain.vault)) throw new Error("That’s your own vault address.");
+      if (to.equals(snapshot.chain.vault)) throw new Error("That’s your own address.");
       const current = await readVault(snapshot.chain);
       if (!current) throw new Error("Your vault isn’t active yet.");
-      const amount = everything ? current.total - RELAY_REIMBURSEMENT : parseSol(String(form.get("amount") ?? "").trim());
+      const holding = everything || asset === "SOL" ? null : tokens?.find((token) => token.mint === asset) ?? null;
+      const raw = String(form.get("amount") ?? "").trim();
+      if (holding) {
+        const amount = parseUnits(raw, holding.decimals);
+        if (amount > holding.amount) throw new Error(`Not enough ${holding.symbol}.`);
+        const quote = await fetch(`/api/relay?quote=token&recipient=${to.toBase58()}&mint=${holding.mint}&tokenProgram=${holding.program}`)
+          .then((r) => r.json() as Promise<{ reimbursement?: string; createsAccount?: boolean; error?: string }>);
+        if (!quote.reimbursement) throw new Error(quote.error ?? "The network is busy. Try again.");
+        const reimbursement = BigInt(quote.reimbursement);
+        if (reimbursement > current.balance) throw new Error("Not enough SOL for the network fee. Add a little SOL first.");
+        setReview({ to: to.toBase58(), amount, instruction: WITHDRAW_TOKEN, nonce: current.nonce, asset: holding, reimbursement, createsAccount: Boolean(quote.createsAccount) });
+        return;
+      }
+      const amount = everything ? current.total - RELAY_REIMBURSEMENT : parseSol(raw);
       if (!everything && amount + RELAY_REIMBURSEMENT > current.balance) throw new Error("Not enough SOL. Leave room for the network fee.");
       if (amount <= 0n) throw new Error("Not enough SOL to send.");
-      setReview({ to: to.toBase58(), amount, instruction: everything ? CLOSE_VAULT : WITHDRAW_SOL, nonce: current.nonce });
+      setReview({ to: to.toBase58(), amount, instruction: everything ? CLOSE_VAULT : WITHDRAW_SOL, nonce: current.nonce, asset: null, reimbursement: RELAY_REIMBURSEMENT, createsAccount: false });
     });
   }
 
   function send() {
     const details = review;
     if (!details || !snapshot) return;
-    setReview(null);
     return run(async (assertActive) => {
       const keys = secrets.current;
       if (!keys) throw new Error("Unlock the wallet first.");
       const { chain } = snapshot;
+      setProgress("signing");
       const current = await readVault(chain);
       if (!current || current.nonce !== details.nonce) throw new Error("Your balance changed. Review the transfer again.");
       const { feePayer } = await relay();
+      if (!feePayer) throw new Error("The network is busy. Try again.");
       const expires = BigInt(await chain.connection.getSlot("confirmed")) + 150n;
-      const request = { amount: details.amount, nonce: current.nonce, expires, reimbursement: RELAY_REIMBURSEMENT };
+      const request = { amount: details.amount, nonce: current.nonce, expires, reimbursement: details.reimbursement };
       const recipient = new PublicKey(details.to);
       const falcon = await loadFalcon();
       assertActive();
-      const intent = vaultIntent(chain, recipient, request, current.version, details.instruction);
+      const token = details.asset;
+      const intent = token
+        ? tokenIntent(chain, recipient, new PublicKey(token.mint), new PublicKey(token.program), request)
+        : vaultIntent(chain, recipient, request, current.version, details.instruction);
       const proof = falcon.sign(intent, keys.secretKey);
       if (!falcon.verify(intent, proof, keys.publicKey)) throw new Error("The signature failed a local check, so nothing was sent.");
-      if (!feePayer) throw new Error("The network is busy. Try again.");
-      setMessage("Sending…");
+      setProgress("submitting");
       const { signature: value } = await relay({
-        action: details.instruction === CLOSE_VAULT ? "close" : "withdraw",
+        action: token ? "withdraw-token" : details.instruction === CLOSE_VAULT ? "close" : "withdraw",
+        ...(token ? { mint: token.mint, tokenProgram: token.program } : {}),
         publicKey: b64(keys.publicKey), recipient: details.to,
         amount: request.amount.toString(), nonce: request.nonce.toString(), expires: request.expires.toString(),
         reimbursement: request.reimbursement.toString(), signature: b64(padSignature(proof)),
       });
       setSignature(value!);
+      setProgress("confirming");
       await confirm(chain, value!);
       assertActive();
-      setMessage(details.instruction === CLOSE_VAULT ? "Sent everything. Your vault is closed." : `Sent ${formatSol(details.amount)} SOL.`);
-      setSending(false);
+      setProgress("done");
       await refresh(chain);
-    });
+    }).finally(() => setProgress((value) => (value === "done" ? value : null)));
   }
 
-  function copy() {
-    navigator.clipboard.writeText(address).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }).catch(() => {});
+  function copy(value: string, label = "Address copied") {
+    navigator.clipboard.writeText(value).then(() => notify(label)).catch(() => {});
   }
 
-  const status = (error || message) && <p className={error ? "notice-line error" : "notice-line"} role={error ? "alert" : "status"}>
-    {error || message}
-    {signature && !error && <> <a className="text-link" href={transactionUrl(signature)} target="_blank" rel="noreferrer">View on Explorer</a></>}
-  </p>;
+  // ---------------------------------------------------------------- onboarding
+
+  if (!ready || !unlocked || !verified) {
+    return <section className="w-gate">
+      <Head><title>Wallet | Falqon</title></Head>
+      <img className="w-gate-mark" src={brand.mark} width={44} height={42} alt="" />
+      {!ready ? <><h1 className="sr-only">Falqon Wallet</h1><div className="w-skel w-skel-title" /><div className="w-skel w-skel-line" /></>
+        : unlocked ? <>
+          <p className="w-kicker">One last step</p>
+          <h1>Save your backup</h1>
+          <p className="w-lead">Your backup file and password are the only way to recover this wallet. Nobody, including Falqon, can reset it.</p>
+          <ol className="w-steps">
+            <li data-done={downloaded || undefined}>
+              <div><strong>Download your backup</strong><span>Keep it somewhere safe, outside this browser.</span></div>
+              <Button variant={downloaded ? "outline" : "primary"} onClick={() => { if (encrypted) { downloadBackup(encrypted); setDownloaded(true); } }}>
+                <Download size={16} /> {downloaded ? "Download again" : "Download"}
+              </Button>
+            </li>
+            <li>
+              <div><strong>Check that it opens</strong><span>Choose the file you just saved and enter your password.</span></div>
+              <form className="w-form" onSubmit={verifyBackup}>
+                <FileDrop name="file" />
+                <Password />
+                <Button type="submit" disabled={busy || !downloaded}>{busy ? "Checking…" : "Check backup"}</Button>
+              </form>
+            </li>
+          </ol>
+        </> : stage === "welcome" ? <>
+          <h1>Your Solana wallet, secured by Falcon-512.</h1>
+          <p className="w-lead">Create a wallet in seconds. Your keys are generated and kept on this device.</p>
+          <div className="w-gate-actions">
+            <Button onClick={() => { setError(""); setStage("create"); }}>Create wallet</Button>
+            <Button variant="outline" onClick={() => { setError(""); setStage("restore"); }}>Restore from backup</Button>
+          </div>
+        </> : stage === "create" ? <form className="w-form" onSubmit={open}>
+          <h1>Create your wallet</h1>
+          <p className="w-lead">This password encrypts your wallet and its backup file.</p>
+          <Password create />
+          <Password name="confirm" label="Confirm password" create />
+          <Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create wallet"}</Button>
+          <button type="button" className="w-link" onClick={() => setStage("welcome")}>Back</button>
+        </form> : stage === "restore" ? <form className="w-form" onSubmit={open}>
+          <h1>Restore your wallet</h1>
+          <p className="w-lead">Choose your backup file and enter the password you created it with.</p>
+          <FileDrop name="file" />
+          <Password />
+          <Button type="submit" disabled={busy}>{busy ? "Restoring…" : "Restore wallet"}</Button>
+          <button type="button" className="w-link" onClick={() => setStage(encrypted ? "unlock" : "welcome")}>Back</button>
+        </form> : <form className="w-form" onSubmit={open}>
+          <h1>Welcome back</h1>
+          <p className="w-lead">Enter your password to unlock this wallet.</p>
+          <Password />
+          <Button type="submit" disabled={busy}>{busy ? "Unlocking…" : "Unlock"}</Button>
+          <button type="button" className="w-link" onClick={() => setStage("restore")}>Use a different backup</button>
+        </form>}
+      {error && <p className="w-error" role="alert">{error}</p>}
+    </section>;
+  }
+
+  // ---------------------------------------------------------------- app
 
   const active = Boolean(snapshot?.vault);
-  const shown = snapshot ? (snapshot.vault ? snapshot.vault.balance : snapshot.lamports) : 0n;
+  const balance = snapshot ? (snapshot.vault ? snapshot.vault.balance : snapshot.lamports) : null;
+  const falqHolding = tokens?.find((token) => token.mint === falqToken.mint);
+  const tokenUsd = (token: TokenHolding) => (token.mint === falqToken.mint && falqPrice !== null ? Number(token.amount) / 10 ** token.decimals * falqPrice : null);
+  const fiat = (amount: number) => amount.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: amount > 0 && amount < 0.01 ? 6 : 2 });
+  const value = balance === null || price === null ? null : fiat(Number(balance) / 1e9 * price + (falqHolding ? tokenUsd(falqHolding) ?? 0 : 0));
+  const solValue = balance === null ? null : usd(balance, price);
+  const sendable = (tokens ?? []).filter((token) => token.amount > 0n);
+  const selected = asset === "SOL" ? null : (tokens ?? []).find((token) => token.mint === asset) ?? null;
   const minimum = snapshot ? formatSol(snapshot.rent) : "";
+  const recent = activity?.filter((item) => item.kind !== "other");
 
-  return <section className="shell section wallet-app">
+  const activityList = (items: Activity[] | undefined, limit?: number) => !items ? <div className="w-list">{[0, 1, 2].map((i) => <div key={i} className="w-skel w-skel-row" />)}</div>
+    : items.length === 0 ? <p className="w-empty">No activity yet. Transfers to and from your wallet appear here.</p>
+    : <ul className="w-list">{items.slice(0, limit).map((item) => <li key={item.signature}>
+      <a href={transactionUrl(item.signature)} target="_blank" rel="noreferrer" className="w-tx">
+        <span className="w-tx-icon" data-kind={item.kind}>{item.kind === "received" ? <ArrowDownLeft size={18} /> : item.kind === "activated" ? <ShieldCheck size={18} /> : <ArrowUpRight size={18} />}</span>
+        <span className="w-tx-main">
+          <strong>{item.failed ? "Failed" : item.kind === "received" ? "Received" : item.kind === "sent" ? "Sent" : item.kind === "closed" ? "Sent all" : "Vault activated"}</strong>
+          <span>{item.counterparty && item.kind !== "activated" ? `${item.kind === "received" ? "From" : "To"} ${short(item.counterparty)}` : item.time ? new Date(item.time * 1000).toLocaleDateString() : ""}</span>
+        </span>
+        {item.kind !== "activated" && <span className="w-tx-amount" data-kind={item.kind}>{item.kind === "received" ? "+" : "−"}{formatUnits(item.amount, item.decimals)} {item.symbol}</span>}
+      </a>
+    </li>)}</ul>;
+
+  return <section className="w-app">
     <Head><title>Wallet | Falqon</title></Head>
+    <h1 className="sr-only">Your wallet</h1>
 
-    {!ready ? <><h1 className="sr-only">Falqon Wallet</h1><p className="notice-line" role="status">Loading…</p></> : !unlocked ? <div className="gate">
-      <p className="eyebrow"><span></span> FALQON WALLET</p>
-      {stage === "welcome" && <>
-        <h1>Your Solana wallet, secured by Falcon-512.</h1>
-        <p className="gate-lead">Create a wallet in seconds. Your keys are generated and kept on this device.</p>
-        <div className="gate-actions">
-          <Button onClick={() => { setError(""); setStage("create"); }}>Create wallet</Button>
-          <Button variant="outline" onClick={() => { setError(""); setStage("restore"); }}>Restore from backup</Button>
+    <nav className="w-nav" aria-label="Wallet sections">
+      <a className="w-home" href="/" aria-label="Falqon home"><img src={brand.wordmark} width={104} height={25} alt="" /></a>
+      {TABS.map((item) => <button key={item.id} type="button" aria-current={tab === item.id ? "page" : undefined} onClick={() => selectTab(item.id)}>
+        {item.icon}<span>{item.label}</span>
+      </button>)}
+    </nav>
+
+    <div className="w-main">
+      <header className="w-top">
+        <div className="w-account">
+          <button type="button" className="w-account-pill" onClick={() => setMenu(!menu)} aria-expanded={menu}>
+            <span className="w-avatar" aria-hidden="true">W1</span>
+            <span><strong>Wallet 1</strong><small>{address ? short(address) : "…"}</small></span>
+            <ChevronDown size={16} />
+          </button>
+          {menu && <div className="w-menu" role="menu">
+            <button type="button" role="menuitem" onClick={() => { copy(address); setMenu(false); }}><Copy size={16} /> Copy address</button>
+            <button type="button" role="menuitem" onClick={() => { openSheet("receive"); }}><QrCode size={16} /> Show QR code</button>
+            <button type="button" role="menuitem" onClick={lock}><LockKeyhole size={16} /> Lock wallet</button>
+          </div>}
         </div>
-      </>}
-      {stage === "create" && <form className="gate-form" onSubmit={open}>
-        <h1>Create your wallet</h1>
-        <p className="gate-lead">This password encrypts your wallet and its backup file.</p>
-        <Password create />
-        <Password name="confirm" label="Confirm password" create />
-        <Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create wallet"}</Button>
-        <button type="button" className="link-button" onClick={() => setStage("welcome")}>Back</button>
-      </form>}
-      {stage === "restore" && <form className="gate-form" onSubmit={open}>
-        <h1>Restore your wallet</h1>
-        <p className="gate-lead">Choose your backup file and enter the password you used to create it.</p>
-        <FileDrop name="file" />
-        <Password />
-        <Button type="submit" disabled={busy}>{busy ? "Restoring…" : "Restore wallet"}</Button>
-        <button type="button" className="link-button" onClick={() => setStage(encrypted ? "unlock" : "welcome")}>Back</button>
-      </form>}
-      {stage === "unlock" && <form className="gate-form" onSubmit={open}>
-        <h1>Welcome back</h1>
-        <p className="gate-lead">Enter your password to unlock this wallet.</p>
-        <Password />
-        <Button type="submit" disabled={busy}>{busy ? "Unlocking…" : "Unlock"}</Button>
-        <button type="button" className="link-button" onClick={() => setStage("restore")}>Use a different backup</button>
-      </form>}
-      {status}
-    </div> : !verified ? <div className="gate">
-      <p className="eyebrow"><span></span> ONE LAST STEP</p>
-      <h1>Save your backup</h1>
-      <p className="gate-lead">Your backup file plus your password is the only way to recover this wallet. Nobody, including Falqon, can reset it.</p>
-      <ol className="backup-steps">
-        <li data-done={downloaded || undefined}>
-          <div><strong>Download your backup</strong><span>Keep it somewhere safe, outside this browser.</span></div>
-          <Button variant={downloaded ? "outline" : "primary"} onClick={() => { if (encrypted) { downloadBackup(encrypted); setDownloaded(true); } }}>
-            <Download size={16} /> {downloaded ? "Download again" : "Download"}
-          </Button>
-        </li>
-        <li>
-          <div><strong>Check that it opens</strong><span>Choose the file you just saved and enter your password.</span></div>
-          <form className="gate-form compact" onSubmit={verifyBackup}>
-            <FileDrop name="file" />
-            <Password />
-            <Button type="submit" disabled={busy || !downloaded}>{busy ? "Checking…" : "Check backup"}</Button>
-          </form>
-        </li>
-      </ol>
-      {status}
-    </div> : <div className="dash">
-      <h1 className="sr-only">Your wallet</h1>
-      <div className="dash-head">
-        <p className="eyebrow"><span></span> FALQON WALLET · {deployment.cluster.toUpperCase()}</p>
-        <button type="button" className="link-button" onClick={lock}><LockKeyhole size={15} /> Lock</button>
-      </div>
+        <span className="w-net"><i /> {deployment.cluster}<a className="w-home-mobile" href="/" aria-label="Falqon home"><img src={brand.mark} width={22} height={21} alt="" /></a></span>
+      </header>
 
-      {!deployment.enabled ? <p className="notice-line">This site isn’t connected to a Falqon program, so balances and transfers are unavailable here. Your keys and backup work offline.</p> : !snapshot ? <p className="notice-line" role="status">Connecting…</p> : <>
-        <div className="balance">
-          <span>{active ? "Balance" : "Waiting for your first deposit"}</span>
-          <strong>{formatSol(shown)} <em>SOL</em></strong>
-          {active && <small><ShieldCheck size={14} /> Protected by Falcon-512</small>}
-        </div>
+      {error && !sheet && <p className="w-error" role="alert">{error}</p>}
 
-        <div className="dash-actions">
-          <Button onClick={() => { setSending(true); setReview(null); }} disabled={!active || busy}><ArrowUpRight size={17} /> Send</Button>
-          <Button variant="outline" onClick={() => { setSending(false); document.getElementById("receive")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}><ArrowDownLeft size={17} /> Receive</Button>
-        </div>
-
-        {status}
-
-        {sending && active && (review ? <div className="sheet">
-          <h2>Confirm transfer</h2>
-          <dl className="review">
-            <dt>To</dt><dd className="mono">{review.to}</dd>
-            <dt>Amount</dt><dd>{formatSol(review.amount)} SOL</dd>
-            <dt>Network fee</dt><dd>{formatSol(RELAY_REIMBURSEMENT)} SOL</dd>
-            {review.instruction === CLOSE_VAULT && <><dt>After</dt><dd>Your vault closes. Deposit again anytime to reopen it.</dd></>}
-          </dl>
-          <p className="sheet-note">Solana transfers can’t be reversed. Check the address.</p>
-          <div className="dash-actions"><Button onClick={send} disabled={busy}>{busy ? "Sending…" : "Confirm and send"}</Button><Button variant="outline" onClick={() => setReview(null)}>Edit</Button></div>
-        </div> : <form className="sheet" onSubmit={reviewSend}>
-          <h2>Send SOL</h2>
-          <label className="field"><span>To</span><input required name="to" autoComplete="off" spellCheck={false} placeholder="Solana address" /></label>
-          <label className="field"><span>Amount (SOL)</span><input name="amount" inputMode="decimal" autoComplete="off" placeholder="0.00" /></label>
-          <label className="check"><input type="checkbox" name="everything" /> Send everything and close the vault</label>
-          <div className="dash-actions"><Button type="submit" disabled={busy}>Review</Button><Button variant="outline" type="button" onClick={() => setSending(false)}>Cancel</Button></div>
-        </form>)}
-
-        <div className="receive" id="receive">
-          <div>
-            <h2>Your address</h2>
-            <p className="mono address">{address}</p>
-            <div className="dash-actions"><Button variant="outline" onClick={copy}>{copied ? <Check size={16} /> : <Copy size={16} />} {copied ? "Copied" : "Copy address"}</Button></div>
-            <p className="sheet-note">
-              Send only SOL on Solana {deployment.cluster.toLowerCase()}. {!active && `Your vault activates automatically once it holds at least ${minimum} SOL.`}
-            </p>
+      {!deployment.enabled ? <p className="w-empty">This site isn’t connected to a Falqon program. Your keys and backup still work offline.</p> : <div className="w-view" key={tab}>
+        {tab === "wallet" && <>
+          <div className="w-hero">
+            {balance === null ? <><div className="w-skel w-skel-amount" /><div className="w-skel w-skel-line" /></> : <>
+              <p className="w-total">{value ?? `${formatSol(balance)} SOL`}</p>
+              {value && <p className="w-total-sub">{formatSol(balance)} SOL</p>}
+              <p className="w-protect"><ShieldCheck size={14} /> {active ? "Protected by Falcon-512" : "Not activated yet"}</p>
+            </>}
           </div>
-          {qr && <img src={qr} width={200} height={200} alt="QR code for your Falqon address" />}
+          <div className="w-actions">
+            <button type="button" onClick={() => openSheet("send")} disabled={!active}><span><ArrowUpRight size={20} /></span>Send</button>
+            <button type="button" onClick={() => openSheet("receive")}><span><QrCode size={20} /></span>Receive</button>
+            <button type="button" onClick={() => copy(address)} disabled={!address}><span><Copy size={20} /></span>Copy</button>
+          </div>
+          {snapshot && !active && <div className="w-callout">
+            <strong>Add SOL to start</strong>
+            <span>Send at least {minimum} SOL to your address. Your vault activates automatically.</span>
+            <Button variant="outline" onClick={() => openSheet("receive")}>Show my address</Button>
+          </div>}
+          <h2 className="w-h2">Tokens</h2>
+          {balance === null ? <div className="w-skel w-skel-row" /> : <div className="w-token">
+            <img className="w-token-icon" src="/tokens/sol.svg" width={42} height={42} alt="" />
+            <span className="w-tx-main"><strong>Solana</strong><span>{formatSol(balance)} SOL</span></span>
+            <span className="w-token-value">{solValue ?? "—"}</span>
+          </div>}
+          {tokens?.map((token) => <div className="w-token" key={token.mint}>
+            {token.icon ? <img className="w-token-icon" src={token.icon} width={42} height={42} alt="" /> : <span className="w-token-icon w-token-blank" aria-hidden="true">{token.symbol.slice(0, 2)}</span>}
+            <span className="w-tx-main"><strong>{token.name}</strong><span>{formatUnits(token.amount, token.decimals)} {token.symbol}</span></span>
+            <span className="w-token-value">{tokenUsd(token) === null ? "—" : fiat(tokenUsd(token)!)}</span>
+          </div>)}
+          <p className="w-note">Holds SOL and SPL tokens, including Token-2022. NFTs aren’t supported yet.</p>
+          <div className="w-h2-row"><h2 className="w-h2">Recent activity</h2>{recent && recent.length > 3 && <button type="button" className="w-link" onClick={() => selectTab("activity")}>See all</button>}</div>
+          {activityList(recent, 3)}
+        </>}
+
+        {tab === "collectibles" && <div className="w-empty-state">
+          <div className="w-grid-art" aria-hidden="true">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div>
+          <h2>No collectibles</h2>
+          <p>Falqon vaults hold native SOL in this version. NFT support needs its own Falcon-authorized transfer path, so collectibles can’t be held here yet. Never send NFTs to your Falqon address.</p>
+        </div>}
+
+        {tab === "activity" && <>
+          <h2 className="w-h2 w-h2-top">Activity</h2>
+          {activityList(recent)}
+        </>}
+
+        {tab === "settings" && <div className="w-settings">
+          <h2 className="w-h2 w-h2-top">Security</h2>
+          <div className="w-group">
+            <Row label="Backup" value="Encrypted file" action={<button type="button" className="w-link" onClick={() => encrypted && downloadBackup(encrypted)}><Download size={15} /> Download</button>} />
+            <Row label="Auto-lock" value="After 5 minutes" />
+            <Row label="Lock now" value="" action={<button type="button" className="w-link" onClick={lock}><LockKeyhole size={15} /> Lock</button>} />
+          </div>
+          <h2 className="w-h2">Advanced details</h2>
+          <div className="w-group">
+            <Row label="Vault address (PDA)" value={address ? short(address, 6) : "…"} mono action={address && <button type="button" className="w-icon-btn" onClick={() => copy(address)} aria-label="Copy vault address"><Copy size={15} /></button>} />
+            <Row label="Signature scheme" value="Falcon-512, signed on this device" />
+            <Row label="Key fingerprint" value={fingerprint ? short(fingerprint, 8) : "…"} mono />
+            <Row label="Vault nonce" value={snapshot?.vault ? snapshot.vault.nonce.toString() : "Not activated"} mono />
+            <Row label="Network" value={deployment.cluster} />
+            {deployment.program && <Row label="Program" value={<a className="w-link" href={programUrl(deployment.program)} target="_blank" rel="noreferrer">{short(deployment.program, 6)} <ExternalLink size={13} /></a>} mono />}
+          </div>
+          <h2 className="w-h2">Vault</h2>
+          <div className="w-group">
+            <Row label="Send everything and close" value="" action={<button type="button" className="w-link" disabled={!active} onClick={() => openSheet("close")}>Close vault <ChevronRight size={15} /></button>} />
+          </div>
+          <p className="w-note">Falqon is unaudited. Only you can authorize transfers: there is no recovery without your backup and password.</p>
+        </div>}
+      </div>}
+    </div>
+
+    {sheet && <div className="w-sheet-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !busy) setSheet(null); }}>
+      <div className="w-sheet" role="dialog" aria-modal="true" aria-label={sheet === "receive" ? "Receive SOL" : "Send SOL"}>
+        <div className="w-sheet-head">
+          <h2>{sheet === "receive" ? "Receive" : sheet === "close" ? "Send everything" : progress === "done" ? "Sent" : review ? "Confirm" : "Send SOL"}</h2>
+          <button type="button" className="w-icon-btn" onClick={() => setSheet(null)} disabled={busy} aria-label="Close"><X size={18} /></button>
         </div>
 
-        <div className="activity">
-          <h2>Activity</h2>
-          {snapshot.history.length ? <ul>{snapshot.history.map((item) => <li key={item.signature}>
-            <a href={transactionUrl(item.signature)} target="_blank" rel="noreferrer">{short(item.signature)}</a>
-            <span>{item.err ? "Failed" : "Confirmed"}{item.blockTime ? ` · ${new Date(item.blockTime * 1000).toLocaleString()}` : ""}</span>
-          </li>)}</ul> : <p className="sheet-note">No activity yet.</p>}
-        </div>
-      </>}
-
-      <details className="security">
-        <summary>Security and backup</summary>
-        <dl className="review">
-          <dt>Key fingerprint</dt><dd className="mono">{fingerprint}</dd>
-          <dt>Signature scheme</dt><dd>Falcon-512, signed on this device</dd>
-          <dt>Auto-lock</dt><dd>After 5 minutes of inactivity</dd>
-        </dl>
-        <Button variant="outline" onClick={() => encrypted && downloadBackup(encrypted)}><Download size={16} /> Download backup again</Button>
-      </details>
+        {sheet === "receive" ? <div className="w-receive">
+          {qr ? <img src={qr} width={240} height={240} alt="QR code for your Falqon address" /> : <div className="w-skel w-skel-qr" />}
+          <p className="w-mono w-address">{address}</p>
+          <Button onClick={() => copy(address)}><Copy size={16} /> Copy address</Button>
+          <p className="w-note">Send SOL or SPL tokens on Solana {deployment.cluster.toLowerCase()}. {!active && `Your vault activates once it holds ${minimum} SOL.`}</p>
+        </div> : progress ? <div className="w-progress">
+          {(["signing", "submitting", "confirming", "done"] as const).map((step, i) => {
+            const order = ["signing", "submitting", "confirming", "done"].indexOf(progress);
+            return <div key={step} className="w-progress-step" data-state={i < order || progress === "done" ? "done" : i === order ? "active" : undefined}>
+              <span>{i < order || progress === "done" ? <Check size={14} /> : i + 1}</span>
+              {step === "signing" ? "Signing with Falcon-512 on this device" : step === "submitting" ? "Submitting to Solana" : step === "confirming" ? "Waiting for confirmation" : "Confirmed"}
+            </div>;
+          })}
+          {progress === "done" && <>
+            <p className="w-done">{review?.instruction === CLOSE_VAULT ? "Everything was sent and your vault is closed." : `${review?.asset ? formatUnits(review.amount, review.asset.decimals) : formatSol(review?.amount ?? 0n)} ${review?.asset?.symbol ?? "SOL"} sent.`}</p>
+            {signature && <a className="w-link" href={transactionUrl(signature)} target="_blank" rel="noreferrer">View transaction <ExternalLink size={13} /></a>}
+            <Button onClick={() => setSheet(null)}>Done</Button>
+          </>}
+          {error && <><p className="w-error" role="alert">{error}</p><Button variant="outline" onClick={() => { setProgress(null); setError(""); }}>Back</Button></>}
+        </div> : review ? <div className="w-review">
+          <p className="w-review-amount">{review.asset ? formatUnits(review.amount, review.asset.decimals) : formatSol(review.amount)} <span>{review.asset?.symbol ?? "SOL"}</span></p>
+          {!review.asset && price !== null && <p className="w-total-sub">{usd(review.amount, price)}</p>}
+          <div className="w-group">
+            <Row label="To" value={short(review.to, 6)} mono />
+            <Row label="Network fee" value={`${formatSol(RELAY_REIMBURSEMENT)} SOL`} />
+            {review.createsAccount && <Row label={`Recipient’s ${review.asset?.symbol} account`} value={`${formatSol(review.reimbursement - RELAY_REIMBURSEMENT)} SOL`} />}
+            <Row label="Network" value={`Solana ${deployment.cluster.toLowerCase()}`} />
+            {review.instruction === CLOSE_VAULT && <Row label="After" value="Vault closes" />}
+          </div>
+          <p className="w-note">Transfers can’t be reversed. You’ll sign with Falcon-512 on this device.</p>
+          {error && <p className="w-error" role="alert">{error}</p>}
+          <div className="w-sheet-actions"><Button variant="outline" onClick={() => setReview(null)}>Edit</Button><Button onClick={send} disabled={busy}>Confirm and send</Button></div>
+        </div> : <form className="w-form" onSubmit={reviewSend}>
+          <label className="w-field"><span>To</span><input required name="to" autoComplete="off" spellCheck={false} placeholder="Solana address" /></label>
+          {sheet === "send" && sendable.length > 0 && <div className="w-assets" role="radiogroup" aria-label="Asset">
+            {[{ mint: "SOL", symbol: "SOL", icon: "/tokens/sol.svg" }, ...sendable].map((item) => <button key={item.mint} type="button" role="radio" aria-checked={asset === item.mint} onClick={() => setAsset(item.mint)}>
+              {item.icon ? <img src={item.icon} width={20} height={20} alt="" /> : null}{item.symbol}
+            </button>)}
+          </div>}
+          {sheet === "send" ? <label className="w-field"><span className="w-field-label">Amount <button type="button" className="w-link" onClick={(event) => {
+            const input = event.currentTarget.closest("form")?.querySelector<HTMLInputElement>('input[name="amount"]');
+            if (!input) return;
+            if (selected) input.value = formatUnits(selected.amount, selected.decimals).replace(/,/g, "");
+            else if (snapshot?.vault) input.value = formatSol(snapshot.vault.balance > RELAY_REIMBURSEMENT ? snapshot.vault.balance - RELAY_REIMBURSEMENT : 0n);
+          }}>Max</button></span>
+            <input name="amount" required inputMode="decimal" autoComplete="off" placeholder={`0.00 ${selected?.symbol ?? "SOL"}`} /></label>
+            : <p className="w-note">Sends your full SOL balance, including the vault’s rent reserve, and closes the vault. Send your tokens out first. Deposit again anytime to reopen it.</p>}
+          {snapshot?.vault && sheet === "send" && <p className="w-note">Available: {selected ? `${formatUnits(selected.amount, selected.decimals)} ${selected.symbol}` : `${formatSol(snapshot.vault.balance)} SOL`}</p>}
+          {error && <p className="w-error" role="alert">{error}</p>}
+          <Button type="submit" disabled={busy}>Review</Button>
+        </form>}
+      </div>
     </div>}
+
+    {toast && <div className="w-toast" role="status"><Check size={16} /> {toast}</div>}
   </section>;
 }

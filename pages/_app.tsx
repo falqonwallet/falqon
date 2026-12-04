@@ -13,9 +13,9 @@ export default function App({ Component, pageProps, router }: AppProps) {
       <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     </Head>
-    <a className="skip" href="#content">Skip to content</a>
-    <SiteHeader path={router.pathname} />
+    {/* The wallet runs as a standalone app: no marketing header, ticker or footer. */}
+    {router.pathname !== "/wallet" && <><a className="skip" href="#content">Skip to content</a><SiteHeader path={router.pathname} /></>}
     <main id="content"><Component {...pageProps} /></main>
-    <SiteFooter />
+    {router.pathname !== "/wallet" && <SiteFooter />}
   </>;
 }

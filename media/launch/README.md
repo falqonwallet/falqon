@@ -1,18 +1,61 @@
-# Launch video production
+# Falqon launch film
 
-Status as of 4 December 2026. Draft narration, provisional captions, a draft thumbnail and a render pipeline are available. Exact captions, real captures, source publication, music, narration, final thumbnail and MP4s depend on a verified devnet flow, reviewed inputs and authorization to generate narration. This folder contains no fabricated demo evidence.
+A 54-second mainnet launch film, composed separately at 1920×1080 and 1080×1920. The Remotion project is isolated in `remotion/` with Remotion 4.0.548 pinned. Heavy captures, intermediates, and MP4s stay in ignored `work/` and `output/` directories.
 
-| Timing | Landscape and portrait compositions |
-| --- | --- |
-| 0–6s | Falcon authorization diagram framed around the local key. Use the experimental disclosure in-frame. |
-| 6–13s | Show the Ed25519 and Falcon-512 comparison rows with readable labels. |
-| 13–24s | Capture browser wallet creation and the verified backup status. Mask the password field and any file-system picker. |
-| 24–31s | Capture the real test SOL deposit and confirmed vault balance. |
-| 31–42s | Review a withdrawal, sign it locally and show confirmation. |
-| 42–50s | Open the transaction on Solana Explorer. Include public source when verified. |
-| 50–55s | Brand mark, tagline, wallet CTA and devnet / experimental / unaudited disclosure. |
+## 1. Capture the real product
 
-1. After live verification, record a dedicated throwaway test wallet. Compose at 1920×1080 and separately at 1080×1920. Keep secret inputs, encrypted backup files, environment, browser profiles and account keys outside the capture.
-2. Confirm the account and gateway setting names against the authorised production configuration. Approve the script before sending it to the provider. Run `node media/launch/narrate.mjs --approved` with the authorized values injected into that process. The script uses the configured Bella voice through the [Cloudflare AI Gateway ElevenLabs endpoint](https://developers.cloudflare.com/ai-gateway/usage/providers/elevenlabs/) and caches the narration locally.
-3. Review voice timing and pronunciation. Prepare exact captions in `work/subtitles.srt`. Obtain a soundtrack licensed for X and website distribution. Record the source URL, license terms and attribution in `work/licenses.md`. Mix licensed SFX into the music bed at low level if needed.
-4. Save the separately edited cuts as `work/landscape.mov` and `work/portrait.mov`, and the licensed music bed as `work/music.wav`. Run `media/launch/render.sh`. Review each MP4 for text size, frame placement, real transaction evidence, duration and narration levels. Export a thumbnail from a reviewed frame and place it in `output/`.
+The capture script uses clean incognito Chromium contexts and the live mainnet site. It records marketing, local wallet creation, concealed passwords, encrypted-backup verification, an unfunded vault address, the real confirmed withdrawal `Z6AW947i…DX9`, and public source. It does not fund a vault or submit a transaction. Solscan's bot challenge is excluded; the verified-build scene uses the successful OtterSec verification response documented in `handoff.md`.
+
+```bash
+~/.nvm/versions/node/v24.22.3/bin/node media/launch/capture.mjs
+```
+
+Optional environment: `FALQON_PLAYWRIGHT_MODULE` and `FALQON_CAPTURE_URL`. Set it to your local Playwright module path if `playwright` is not installed in this repository. Temporary backup downloads are deleted in `finally`; no password, backup contents, filesystem picker, private key, browser profile, or RPC credential is captured.
+
+## 2. Generate Bella narration
+
+Approve `narration.txt`, inject the authorized Cloudflare configuration, and set the Gateway ID. Do not print or commit these values.
+
+```bash
+set -a; . ./.dev.vars; set +a
+export CLOUDFLARE_AI_GATEWAY_ID=default
+node media/launch/narrate.mjs --approved
+```
+
+The script caches `work/narration.mp3` and never overwrites it. After generation, review the actual audio and run `node media/launch/align-narration.mjs` to align `captions.json` against the cached Whisper word timestamps. Do not substitute another voice.
+
+## 3. Original soundtrack and captions
+
+```bash
+node media/launch/music.mjs
+node media/launch/generate-captions.mjs
+```
+
+`Short Vector` is original procedural synthesis with no third-party samples. See `MUSIC.md` for its commercial-use licence and source. The same score includes restrained synthesized hits and UI ticks.
+
+## 4. Render both final cuts
+
+```bash
+bash media/launch/render.sh
+```
+
+For a landscape-only delivery, run `bash media/launch/render.sh 16x9`, then `node media/launch/verify-output.mjs 16x9`. Use `node media/launch/verify-output.mjs both` to verify both cuts.
+
+If the environment blocks local HTTP listeners, the same compositions can render from a local bundle using an installed Playwright Chromium headless shell.
+
+```bash
+FALQON_OFFLINE_RENDER=1 FALQON_BROWSER_EXECUTABLE=/path/to/chrome-headless-shell \
+  bash media/launch/render.sh 16x9
+```
+
+Set `FALQON_PLAYWRIGHT_MODULE` if Playwright is installed somewhere other than the capture script's default path.
+
+The script renders both Remotion compositions, mixes narration and ducked music, applies two-pass loudness normalization to −14 LUFS integrated, exports H.264 High/AAC 48 kHz MP4s, creates 1280×720 and 1080×1350 thumbnails, and runs metadata/duration checks. Outputs:
+
+- `output/falqon-launch-16x9.mp4`
+- `output/falqon-launch-9x16.mp4`
+- `output/narration.mp3`
+- `output/captions-16x9.srt` and `output/captions-9x16.srt`
+- `output/thumbnail.png` and `output/thumbnail-portrait.png`
+
+For visual development, run `pnpm --dir media/launch/remotion studio`. All on-screen product states and transaction evidence must remain real. Do not publish to X from this pipeline.

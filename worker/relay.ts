@@ -6,15 +6,16 @@
 import { Buffer } from "buffer";
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { deployment } from "../packages/config";
-import { CLOSE_VAULT, RELAY_REIMBURSEMENT, VAULT_SEED, VAULT_SIZE, WITHDRAW_SOL, withdrawalFields } from "../packages/sdk/protocol";
+import { CLOSE_VAULT, RELAY_REIMBURSEMENT, VAULT_SEED, VAULT_SIZE, WITHDRAW_SOL, WITHDRAW_TOKEN, withdrawalFields } from "../packages/sdk/protocol";
+import { associatedTokenAddress, createAssociatedTokenIx, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "../packages/sdk/client";
 
 export type RelayEnv = { FALQON_RELAYER_SECRET?: string; FALQON_RELAY_RPC?: string };
 
 const PUBLIC_KEY_BYTES = 897;
 const SIGNATURE_BYTES = 666;
-// Withdraw/close use ~200k CU. Base fee (5,000) + priority (260,000 CU × 10,000 µL = 2,600 lamports)
+// Withdraw/close use ~200k CU. Base fee (5,000) + priority (300,000 CU × 10,000 µL = 3,000 lamports)
 // stays below the 10,000-lamport reimbursement, so the relayer never pays out of pocket for transfers.
-const COMPUTE_LIMIT = 260_000;
+const COMPUTE_LIMIT = 300_000;
 const MICRO_LAMPORTS_PER_CU = 10_000;
 const WINDOW_MS = 60_000;
 const MAX_PER_WINDOW = 12;
@@ -50,11 +51,30 @@ const u64 = (value: unknown) => {
   return BigInt(value);
 };
 
+function tokenAccounts(recipientValue: unknown, mintValue: unknown, programValue: unknown) {
+  const recipient = new PublicKey(String(recipientValue));
+  const mint = new PublicKey(String(mintValue));
+  const tokenProgram = new PublicKey(String(programValue));
+  if (!tokenProgram.equals(TOKEN_PROGRAM) && !tokenProgram.equals(TOKEN_2022_PROGRAM)) throw new Error("Malformed request.");
+  return { recipient, mint, tokenProgram, destination: associatedTokenAddress(recipient, mint, tokenProgram) };
+}
+
 export async function handleRelay(request: Request, env: RelayEnv): Promise<Response> {
   if (!deployment.enabled || !deployment.program) return json({ error: "Relay is not configured." }, 503);
   const payer = relayer(env);
   if (!payer) return json({ error: "Relay is not configured." }, 503);
   if (request.method === "GET") {
+    const url = new URL(request.url);
+    if (url.searchParams.get("quote") === "token") {
+      // Reimbursement for a token transfer: the network fee, plus rent if the recipient has no token account yet.
+      try {
+        const connection = new Connection(env.FALQON_RELAY_RPC || deployment.rpc, "confirmed");
+        const { tokenProgram, destination } = tokenAccounts(url.searchParams.get("recipient"), url.searchParams.get("mint"), url.searchParams.get("tokenProgram"));
+        const exists = Boolean(await connection.getAccountInfo(destination));
+        const rent = exists ? 0n : BigInt(await connection.getMinimumBalanceForRentExemption(tokenProgram.equals(TOKEN_2022_PROGRAM) ? 170 : 165));
+        return json({ feePayer: payer.publicKey.toBase58(), reimbursement: (RELAY_REIMBURSEMENT + rent).toString(), createsAccount: !exists });
+      } catch { return json({ error: "Malformed request." }, 400); }
+    }
     return json({ feePayer: payer.publicKey.toBase58(), reimbursement: RELAY_REIMBURSEMENT.toString() });
   }
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
@@ -71,6 +91,7 @@ export async function handleRelay(request: Request, env: RelayEnv): Promise<Resp
     const fingerprint = new Uint8Array(await crypto.subtle.digest("SHA-256", publicKey));
     const [vault] = PublicKey.findProgramAddressSync([VAULT_SEED, fingerprint], program);
     let instruction: TransactionInstruction;
+    const prelude: TransactionInstruction[] = [];
 
     if (body.action === "init") {
       const account = await connection.getAccountInfo(vault);
@@ -106,6 +127,28 @@ export async function handleRelay(request: Request, env: RelayEnv): Promise<Resp
           Buffer.from(signature),
         ]),
       });
+    } else if (body.action === "withdraw-token") {
+      const { recipient, mint, tokenProgram, destination } = tokenAccounts(body.recipient, body.mint, body.tokenProgram);
+      if (recipient.equals(vault) || recipient.equals(payer.publicKey)) return json({ error: "Choose a different recipient." }, 400);
+      const exists = Boolean(await connection.getAccountInfo(destination));
+      const rent = exists ? 0n : BigInt(await connection.getMinimumBalanceForRentExemption(tokenProgram.equals(TOKEN_2022_PROGRAM) ? 170 : 165));
+      const fields = { amount: u64(body.amount), nonce: u64(body.nonce), expires: u64(body.expires), reimbursement: u64(body.reimbursement) };
+      if (fields.reimbursement !== RELAY_REIMBURSEMENT + rent) return json({ error: "The network fee changed. Review the transfer again." }, 409);
+      const signature = decode(body.signature, SIGNATURE_BYTES);
+      if (!exists) prelude.push(createAssociatedTokenIx(payer.publicKey, recipient, mint, tokenProgram));
+      instruction = new TransactionInstruction({
+        programId: program,
+        keys: [
+          { pubkey: vault, isWritable: true, isSigner: false },
+          { pubkey: associatedTokenAddress(vault, mint, tokenProgram), isWritable: true, isSigner: false },
+          { pubkey: mint, isWritable: false, isSigner: false },
+          { pubkey: destination, isWritable: true, isSigner: false },
+          { pubkey: recipient, isWritable: false, isSigner: false },
+          { pubkey: tokenProgram, isWritable: false, isSigner: false },
+          { pubkey: payer.publicKey, isWritable: true, isSigner: true },
+        ],
+        data: Buffer.concat([Buffer.from([WITHDRAW_TOKEN]), Buffer.from(withdrawalFields(fields)), Buffer.from(signature)]),
+      });
     } else {
       return json({ error: "Unknown action." }, 400);
     }
@@ -114,7 +157,7 @@ export async function handleRelay(request: Request, env: RelayEnv): Promise<Resp
     const transaction = new Transaction({ feePayer: payer.publicKey, ...block })
       .add(ComputeBudgetProgram.setComputeUnitLimit({ units: COMPUTE_LIMIT }))
       .add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: MICRO_LAMPORTS_PER_CU }))
-      .add(instruction);
+      .add(...prelude, instruction);
     transaction.sign(payer);
     const simulation = await connection.simulateTransaction(transaction);
     if (simulation.value.err) return json({ error: "The network rejected this request.", detail: simulation.value.err }, 400);
@@ -129,7 +172,8 @@ export async function handleRelay(request: Request, env: RelayEnv): Promise<Resp
 // and private RPC URLs carry API keys, so the Worker forwards an allowlisted subset server-side.
 const RPC_METHODS = new Set([
   "getGenesisHash", "getAccountInfo", "getBalance", "getMinimumBalanceForRentExemption",
-  "getSignaturesForAddress", "getSignatureStatuses", "getSlot", "getLatestBlockhash", "getFeeForMessage",
+  "getSignaturesForAddress", "getSignatureStatuses", "getSlot", "getLatestBlockhash", "getFeeForMessage", "getTransaction",
+  "getTokenAccountsByOwner", "getTokenAccountBalance",
 ]);
 const rpcHits = new Map<string, { start: number; count: number }>();
 
@@ -152,4 +196,25 @@ export async function handleRpc(request: Request, env: RelayEnv): Promise<Respon
   }
   const reply = await fetch(upstream, { method: "POST", headers: { "content-type": "application/json" }, body: text });
   return new Response(reply.body, { status: reply.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+}
+
+// SOL/USD for the portfolio total. Server-side fetch keeps third-party requests off the signing page.
+let priceCache: { at: number; usd: number } | null = null;
+export async function handlePrice(): Promise<Response> {
+  if (!priceCache || Date.now() - priceCache.at > 60_000) {
+    const headers = { accept: "application/json", "user-agent": "falqon-price/1.0" };
+    const sources: Array<() => Promise<number | undefined>> = [
+      async () => ((await (await fetch("https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd", { headers })).json()) as { solana?: { usd?: number } }).solana?.usd,
+      async () => Number(((await (await fetch("https://api.coinbase.com/v2/prices/SOL-USD/spot", { headers })).json()) as { data?: { amount?: string } }).data?.amount),
+    ];
+    for (const source of sources) {
+      try {
+        const usd = await source();
+        if (typeof usd === "number" && Number.isFinite(usd) && usd > 0) { priceCache = { at: Date.now(), usd }; break; }
+      } catch { /* try the next source; keep the last known price */ }
+    }
+  }
+  return priceCache
+    ? json({ usd: priceCache.usd, at: priceCache.at })
+    : json({ error: "Price unavailable." }, 503);
 }

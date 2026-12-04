@@ -89,7 +89,7 @@ try {
   const unauthorized = new TransactionInstruction({
     programId: chain.program,
     keys: initialize.keys,
-    data: Buffer.from([3]),
+    data: Buffer.from([9]),
   });
   await rejectSimulation(unauthorized, "InvalidInstructionData");
   // The Ed25519 fee payer cannot move vault lamports without a Falcon signature,
