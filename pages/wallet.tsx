@@ -695,9 +695,9 @@ export default function Wallet() {
     </div>
 
     {sheet && <div className="w-sheet-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !busy) setSheet(null); }}>
-      <div className="w-sheet" role="dialog" aria-modal="true" aria-label={sheet === "receive" ? "Receive SOL" : "Send SOL"}>
+      <div className="w-sheet" role="dialog" aria-modal="true" aria-label={sheet === "receive" ? "Receive" : sheet === "close" ? "Send everything" : `Send ${selected?.symbol ?? "SOL"}`}>
         <div className="w-sheet-head">
-          <h2>{sheet === "receive" ? "Receive" : sheet === "close" ? "Send everything" : progress === "done" ? "Sent" : review ? "Confirm" : "Send SOL"}</h2>
+          <h2>{sheet === "receive" ? "Receive" : sheet === "close" ? "Send everything" : progress === "done" ? "Sent" : review ? "Confirm" : `Send ${selected?.symbol ?? "SOL"}`}</h2>
           <button type="button" className="w-icon-btn" onClick={() => setSheet(null)} disabled={busy} aria-label="Close"><X size={18} /></button>
         </div>
 
