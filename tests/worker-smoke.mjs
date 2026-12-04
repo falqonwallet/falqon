@@ -28,7 +28,10 @@ for (const [path, heading] of routes) {
   const html = await reply.text();
   assert.match(html, heading);
   // The wallet is a standalone app without the marketing header (and its market bar).
-  if (path !== "/wallet") assert.match(html, /class="market-bar" href="https:\/\/dexscreener\.com\/solana\/csmnxon8fnnmfe28zliuyerpkwbb4xvurmktwwinn5dd"/);
+  if (path !== "/wallet") {
+    assert.match(html, /class="market-slide" href="https:\/\/dexscreener\.com\/solana\/csmnxon8fnnmfe28zliuyerpkwbb4xvurmktwwinn5dd"/);
+    assert.match(html, /class="market-slide" href="https:\/\/stake\.falqonwallet\.com"/);
+  }
   for (const [script] of html.matchAll(/<script\b[^>]*>/g)) {
     assert.match(script, /\bsrc=|\btype="application\/json"/, "CSP disallows an executable inline script");
   }
