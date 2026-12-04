@@ -53,7 +53,7 @@ export function SiteHeader({ path }: { path: string }) {
       <nav aria-label="Main navigation">
         <a href="/#technology">Technology</a>
         <a href="/docs" aria-current={path === "/docs" ? "page" : undefined}>Docs</a>
-        <a href="https://stake.falqonwallet.com">Stake</a>
+        <a className="nav-stake" href="https://stake.falqonwallet.com">Stake</a>
       </nav>
       <Button asChild variant="outline"><a href="/wallet" aria-current={path === "/wallet" ? "page" : undefined}><span><span className="hide-sm">Launch </span>Wallet</span></a></Button>
     </div>

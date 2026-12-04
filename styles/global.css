@@ -151,6 +151,7 @@ details[open] summary svg { transform: rotate(180deg); }
 .site-footer { border-top: 1px solid var(--line); }
 .foot-inner { display: flex; justify-content: space-between; gap: 25px; padding-block: 28px; }
 .foot-inner p { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
+.foot-inner nav { flex-wrap: wrap; gap: 10px 24px; min-width: 0; }
 .social { display: flex; gap: 6px; list-style: none; margin: 0 0 0 -9px; padding: 0; }
 .social a, .social span { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 6px; color: var(--muted); }
 .social a:hover { color: var(--accent); }
@@ -476,6 +477,8 @@ code, pre, input[name="recipient"], .history a { font-family: var(--mono); }
   .foot-inner { flex-direction: column; gap: 15px; }
 }
 @media (max-width: 359px) { .head-inner nav a[href="/docs"] { display: none; } }
+/* Mobile header keeps Technology/Docs + Wallet; Stake stays in the footer. */
+@media (max-width: 520px) { .head-inner nav .nav-stake { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
 
 /* Wallet showcase (homepage) */
