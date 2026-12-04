@@ -29,6 +29,9 @@ export default {
     // /technology was merged into the homepage; keep old links working.
     const response = url.pathname.replace(/\/$/, "") === "/technology"
       ? new Response(null, { status: 301, headers: { Location: "/#technology" } })
+      // Staking lives on its own origin (separate wallet-connection scripts); keep a short link here.
+      : url.pathname.replace(/\/$/, "") === "/stake"
+        ? new Response(null, { status: 302, headers: { Location: "https://stake.falqonwallet.com" } })
       : url.pathname === "/api/relay"
         ? await handleRelay(args[0] as Request, (args[1] ?? {}) as RelayEnv)
         : url.pathname === "/api/rpc"

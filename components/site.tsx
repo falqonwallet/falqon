@@ -53,6 +53,7 @@ export function SiteHeader({ path }: { path: string }) {
       <nav aria-label="Main navigation">
         <a href="/#technology">Technology</a>
         <a href="/docs" aria-current={path === "/docs" ? "page" : undefined}>Docs</a>
+        <a href="https://stake.falqonwallet.com">Stake</a>
       </nav>
       <Button asChild variant="outline"><a href="/wallet" aria-current={path === "/wallet" ? "page" : undefined}><span><span className="hide-sm">Launch </span>Wallet</span></a></Button>
     </div>
@@ -63,7 +64,7 @@ export function SiteFooter() {
   return <footer className="site-footer">
     <div className="shell foot-inner">
       <div><a className="wordmark" href="/" aria-label="Falqon home"><img src={brand.wordmark} alt="" width="116" height="28" /></a><p>{brand.tagline}</p></div>
-      <nav aria-label="Footer navigation"><a href="/#technology">Technology</a><a href="/docs">Documentation</a><a href="/wallet">Wallet</a></nav>
+      <nav aria-label="Footer navigation"><a href="/#technology">Technology</a><a href="/docs">Documentation</a><a href="/wallet">Wallet</a><a href="https://stake.falqonwallet.com">Stake</a></nav>
       <div className="foot-meta">
         <ul className="social" aria-label="Falqon elsewhere">
           <li><SocialLink href={brand.social.github} label="Falqon on GitHub"><GitHubMark /></SocialLink></li>
