@@ -175,46 +175,42 @@ async function sendAndConfirm(connection: Connection, payer: Keypair, instructio
     if (sim.value.err) throw new Error("setup-failed");
   }
   const signature = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: true, maxRetries: 8 });
-  try {
-    const result = await connection.confirmTransaction({ signature, ...block }, "confirmed");
-    if (result.value.err) throw new Error("setup-failed");
-  } catch {
-    // A slow confirmation is not a failure: ask the chain what actually happened.
-    const status = (await connection.getSignatureStatus(signature, { searchTransactionHistory: true })).value;
-    if (!status || status.err) throw new Error("setup-failed");
+  // Bounded polling: a Worker request has a subrequest budget, so never poll open-ended.
+  for (let i = 0; i < 15; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const status = (await connection.getSignatureStatuses([signature])).value[0];
+    if (status?.err) throw new Error("setup-failed");
+    if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") return;
   }
+  // Not confirmed yet; the next step re-reads chain state, so a late landing is picked up then.
 }
 
-/** One-time setup for this vault and token, all paid by the relayer and repaid by the signed reimbursement. */
-async function runSetup(connection: Connection, payer: Keypair, vault: PublicKey, p: Plan, env: Env): Promise<PublicKey> {
+/** One-time setup for this vault and token, all paid by the relayer and repaid by the signed reimbursement.
+ *  Runs ONE step per request (a Worker request has a subrequest budget); returns null while more steps remain,
+ *  and the client repeats the same signed request. Every step re-reads chain state, so repeats are idempotent. */
+async function setupStep(connection: Connection, payer: Keypair, vault: PublicKey, p: Plan, env: Env): Promise<PublicKey | null> {
   const pre: TransactionInstruction[] = [];
   if (p.needTokenAccount) pre.push(createAssociatedTokenIx(payer.publicKey, vault, p.token.mint, p.token.tokenProgram));
   if (p.needAccumulator) pre.push((await swapSetupIxs(payer.publicKey, vault))[1]);
-  if (pre.length) await sendAndConfirm(connection, payer, pre);
-  let table = p.table?.key ?? null;
-  if (p.missing.length) {
-    if (!table) {
-      // The Core-BPF lookup-table program wants a very recent slot, which a simulation against an older bank rejects,
-      // so these are sent without simulating. The address is recorded first and the chain is checked after every try,
-      // so a slow or failed request can never lose a table that did get created.
-      for (let i = 0; i < 5 && !table; i++) {
-        const [create, address] = AddressLookupTableProgram.createLookupTable({ authority: payer.publicKey, payer: payer.publicKey, recentSlot: (await connection.getSlot("processed")) - 1 });
-        const extend = AddressLookupTableProgram.extendLookupTable({ lookupTable: address, authority: payer.publicKey, payer: payer.publicKey, addresses: p.missing });
-        await env.SWAP_STATE?.put(tableKey(vault), address.toBase58()).catch(() => {});
-        try { await sendAndConfirm(connection, payer, [create, extend], false); } catch { /* checked below */ }
-        const made = await vaultTable(connection, address.toBase58(), vault, payer.publicKey);
-        if (made) table = address;
-      }
-      if (!table) throw new Error("setup-failed");
-    } else {
-      await sendAndConfirm(connection, payer, [AddressLookupTableProgram.extendLookupTable({ lookupTable: table, authority: payer.publicKey, payer: payer.publicKey, addresses: p.missing })]);
-    }
-    // New entries become usable one slot after the extension.
-    const extendedAt = await connection.getSlot("confirmed");
-    for (let i = 0; i < 20 && (await connection.getSlot("confirmed")) <= extendedAt + 1; i++) await new Promise((r) => setTimeout(r, 400));
+  if (pre.length) { await sendAndConfirm(connection, payer, pre); return null; }
+  if (p.missing.length && !p.table) {
+    // The Core-BPF lookup-table program wants a very recent slot, which a simulation against an older bank rejects,
+    // so this is sent without simulating. The address is recorded first so it can never be lost.
+    const [create, address] = AddressLookupTableProgram.createLookupTable({ authority: payer.publicKey, payer: payer.publicKey, recentSlot: (await connection.getSlot("processed")) - 1 });
+    const extend = AddressLookupTableProgram.extendLookupTable({ lookupTable: address, authority: payer.publicKey, payer: payer.publicKey, addresses: p.missing });
+    await env.SWAP_STATE?.put(tableKey(vault), address.toBase58()).catch(() => {});
+    await sendAndConfirm(connection, payer, [create, extend], false).catch(() => {});
+    return null;
   }
-  if (!table) throw new Error("setup-failed");
-  return table;
+  if (!p.table) throw new Error("setup-failed");
+  if (p.missing.length) {
+    await sendAndConfirm(connection, payer, [AddressLookupTableProgram.extendLookupTable({ lookupTable: p.table.key, authority: payer.publicKey, payer: payer.publicKey, addresses: p.missing })]);
+    return null;
+  }
+  // New entries become usable one slot after the extension; keep a small margin so the swap is not dropped by a
+  // leader that has not seen the extension yet.
+  if (BigInt(p.table.state.lastExtendedSlot) + 2n >= BigInt(await connection.getSlot("confirmed"))) return null;
+  return p.table.key;
 }
 
 /** Relayer side of a swap. `vault` is derived by the caller from the submitted Falcon public key. */
@@ -244,10 +240,13 @@ export async function relaySwap(body: Record<string, unknown>, connection: Conne
     if (!evaluated) throw new Error("no-route");
     p = { route, outAmount: "0", minOut: terms.minOut.toString(), jupiterTables: jupiterTablesIn, input, output, token, ...evaluated };
   } catch (error) { return errorFor(error); }
-  if (terms.reimbursement !== p.reimbursement) return json({ error: "Fees changed. Review the swap again.", reimbursement: p.reimbursement.toString() }, 409);
+  // The signed reimbursement covers the quoted setup. Once the relayer has done part of that setup (earlier steps of
+  // this same swap), what is still needed is lower; it must never be higher than what the user signed.
+  if (terms.reimbursement < p.reimbursement) return json({ error: "Fees changed. Review the swap again.", reimbursement: p.reimbursement.toString() }, 409);
 
-  let table: PublicKey;
-  try { table = await runSetup(connection, payer, vault, p, env); } catch { return json({ error: "Setting up your wallet for this token took too long. Nothing was swapped. Please try again." }, 502); }
+  let table: PublicKey | null;
+  try { table = await setupStep(connection, payer, vault, p, env); } catch { return json({ error: "Setting up your wallet for this token failed. Nothing was swapped. Please try again." }, 502); }
+  if (!table) return json({ pending: "setup", table: p.table?.key.toBase58() ?? null }, 202);
   const tables = (await Promise.all([swapLookupTable, table.toBase58(), ...jupiterTablesIn]
     .map((k) => connection.getAddressLookupTable(new PublicKey(k))))).map((r) => r.value).filter(Boolean) as AddressLookupTableAccount[];
   const block = await connection.getLatestBlockhash("confirmed");

@@ -520,7 +520,7 @@ export default function Wallet() {
       const current = await readVault(chain);
       if (!current) throw new Error("Activate your vault before swapping.");
       const plan = prepared.route as { route: SwapRoute; jupiterTables: string[]; table: string | null; inputProgram: string; outputProgram: string };
-      const expires = BigInt(await chain.connection.getSlot("confirmed")) + 150n;
+      const expires = BigInt(await chain.connection.getSlot("confirmed")) + 400n; // program cap: 450 slots
       const terms = { amount: prepared.amount, minOut: prepared.minOut, nonce: current.nonce, expires, reimbursement: prepared.reimbursement };
       const input = { mint: new PublicKey(prepared.input.mint), tokenProgram: new PublicKey(plan.inputProgram) };
       const output = { mint: new PublicKey(prepared.output.mint), tokenProgram: new PublicKey(plan.outputProgram) };
@@ -532,14 +532,21 @@ export default function Wallet() {
       const padded = padSignature(proof);
       onPhase("signed", [...padded].map((b) => b.toString(16).padStart(2, "0")).join(""));
       onPhase("submitting");
-      const reply = await fetch("/api/relay", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
-        action: "swap", publicKey: b64(keys.publicKey), inputMint: prepared.input.mint, outputMint: prepared.output.mint,
+      // First swaps with a token need one-time setup; the relayer does one step per request and answers 202 until
+      // it is ready, so the same signed request is repeated (the signature stays valid for a few minutes).
+      const payload = { action: "swap", publicKey: b64(keys.publicKey), inputMint: prepared.input.mint, outputMint: prepared.output.mint,
         route: plan.route, jupiterTables: plan.jupiterTables, table: plan.table ?? undefined,
         amount: terms.amount.toString(), minOut: terms.minOut.toString(), nonce: terms.nonce.toString(), expires: terms.expires.toString(),
-        reimbursement: terms.reimbursement.toString(), signature: b64(padded),
-      }) });
-      const data = await reply.json().catch(() => ({})) as { signature?: string; error?: string; table?: string };
-      if (data.table) { try { localStorage.setItem(tableKey(chain.vault.toBase58()), data.table); } catch { /* optional */ } }
+        reimbursement: terms.reimbursement.toString(), signature: b64(padded) };
+      let reply: Response;
+      let data: { signature?: string; error?: string; table?: string | null; pending?: string };
+      for (let step = 0; ; step++) {
+        reply = await fetch("/api/relay", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+        data = await reply.json().catch(() => ({}));
+        if (data.table) { payload.table = data.table; try { localStorage.setItem(tableKey(chain.vault.toBase58()), data.table); } catch { /* optional */ } }
+        if (reply.status !== 202 || step >= 10) break;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
       if (!reply.ok || !data.signature) throw new Error(data.error ?? "The network is busy. Try again.");
       onPhase("confirming");
       await confirm(chain, data.signature);
