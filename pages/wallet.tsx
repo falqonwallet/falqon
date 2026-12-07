@@ -1,15 +1,16 @@
 import Head from "next/head";
 import { PublicKey } from "@solana/web3.js";
 import {
-  ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, ChevronDown, ChevronRight, Clock, Copy, Download, ExternalLink, Eye, EyeOff,
-  Image as ImageIcon, LockKeyhole, QrCode, Settings, ShieldCheck, Upload, Wallet as WalletIcon, X,
+  ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, ChevronDown, Clock, Copy, Download, ExternalLink, Eye, EyeOff,
+  Image as ImageIcon, LogOut, QrCode, Settings, ShieldCheck, Upload, Wallet as WalletIcon, X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
 import { SOL_MINT, SwapPreview, type SwapActions, type SwapToken } from "../components/swap-preview";
 import { swapIntent, type SwapRoute } from "../packages/sdk/swap";
-import { brand, deployment, falqMarket, falqToken, programUrl, swapLookupTable, swapPreview, transactionUrl } from "../packages/config";
+import { brand, deployment, falqMarket, falqToken, swapLookupTable, swapPreview, transactionUrl } from "../packages/config";
 import { decryptBackup, encryptBackup, walletStorage, type WalletSecrets } from "../packages/falcon/backup";
+import { clearSession, openSession, saveSession, touchSession } from "../packages/falcon/session";
 import { loadFalcon, padSignature } from "../packages/falcon";
 import { openChain, readVault, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, tokenIntent, vaultIntent, type Chain } from "../packages/sdk/client";
 import { CLOSE_VAULT, equalBytes, formatSol, parseSol, RELAY_REIMBURSEMENT, VAULT_SIZE, WITHDRAW_SOL, WITHDRAW_TOKEN, type VaultInstruction } from "../packages/sdk/protocol";
@@ -26,7 +27,12 @@ type Progress = null | "signing" | "submitting" | "confirming" | "done";
 type Activity = { signature: string; time: number | null; kind: "received" | "sent" | "activated" | "closed" | "other"; amount: bigint; counterparty?: string; failed: boolean; symbol: string; decimals: number };
 
 const BACKUP_CHALLENGE = new TextEncoder().encode("Falqon wallet backup verification v1");
-const IDLE_MS = 5 * 60_000;
+// Auto-lock after this much inactivity. A refresh within that time reopens the wallet from the session (session.ts).
+const LOCK_CHOICES = [5, 15, 60] as const;
+const LOCK_KEY = "falqon.autolock-minutes";
+const lockMinutes = () => {
+  try { const v = Number(localStorage.getItem(LOCK_KEY)); return (LOCK_CHOICES as readonly number[]).includes(v) ? v : 15; } catch { return 15; }
+};
 const POLL_MS = 15_000;
 const TABS: Array<{ id: Tab; label: string; icon: ReactNode }> = [
   { id: "wallet", label: "Wallet", icon: <WalletIcon size={20} /> },
@@ -176,6 +182,8 @@ export default function Wallet() {
   const [replaceWith, setReplaceWith] = useState<"create" | "restore">("create");
   const [unlocked, setUnlocked] = useState(false);
   const [verified, setVerified] = useState(false);
+  const [autoLock, setAutoLock] = useState(15);
+  useEffect(() => setAutoLock(lockMinutes()), []);
   const [downloaded, setDownloaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -197,7 +205,8 @@ export default function Wallet() {
 
   const notify = useCallback((text: string) => { setToast(text); setTimeout(() => setToast((value) => (value === text ? "" : value)), 3200); }, []);
 
-  const lock = useCallback(() => {
+  const lock = useCallback((keepSession?: boolean) => {
+    if (keepSession !== true) clearSession();
     generation.current += 1;
     erase(secrets.current);
     secrets.current = null;
@@ -215,8 +224,25 @@ export default function Wallet() {
 
   useEffect(() => {
     let alive = true;
-    walletStorage().then((value) => { if (alive) { setEncrypted(value); setStage(value ? "unlock" : "welcome"); setReady(true); } })
-      .catch((failure: unknown) => { if (alive) { setError(errorText(failure)); setReady(true); } });
+    walletStorage().then(async (value) => {
+      if (!alive) return;
+      setEncrypted(value);
+      setStage(value ? "unlock" : "welcome");
+      // A live session (same browser, within the auto-lock time) reopens the wallet without the password.
+      const keys = value ? await openSession(value).catch(() => null) : null;
+      if (keys && alive) {
+        try {
+          await checkKeys(keys);
+          secrets.current = keys;
+          setVerified(true);
+          setUnlocked(true);
+          setReady(true);
+          run((assertActive) => connect(keys, assertActive));
+          return;
+        } catch { erase(keys); await clearSession(); }
+      }
+      if (alive) setReady(true);
+    }).catch((failure: unknown) => { if (alive) { setError(errorText(failure)); setReady(true); } });
     const fromHash = window.location.hash.slice(1) as Tab;
     if (TABS.some((item) => item.id === fromHash)) setTab(fromHash);
     return () => { alive = false; generation.current += 1; erase(secrets.current); };
@@ -225,18 +251,26 @@ export default function Wallet() {
   useEffect(() => {
     if (!unlocked) return;
     let timer: ReturnType<typeof setTimeout>;
-    const reset = () => { clearTimeout(timer); timer = setTimeout(lock, IDLE_MS); };
+    const idle = autoLock * 60_000;
+    let touched = Date.now();
+    const reset = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => lock(), idle);
+      if (Date.now() - touched > 30_000) { touched = Date.now(); touchSession(idle).catch(() => {}); }
+    };
+    // Leaving the page erases the keys from memory but keeps the session, so a refresh reopens the wallet.
+    const hide = () => lock(true);
     reset();
     window.addEventListener("keydown", reset);
     window.addEventListener("pointerdown", reset);
-    window.addEventListener("pagehide", lock);
+    window.addEventListener("pagehide", hide);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("keydown", reset);
       window.removeEventListener("pointerdown", reset);
-      window.removeEventListener("pagehide", lock);
+      window.removeEventListener("pagehide", hide);
     };
-  }, [unlocked, lock]);
+  }, [unlocked, lock, autoLock]);
 
   const address = snapshot?.chain.vault.toBase58() ?? "";
   useEffect(() => {
@@ -379,6 +413,7 @@ export default function Wallet() {
         setVerified(stage !== "create");
         secrets.current = opened;
         opened = null;
+        await saveSession(secrets.current, envelope!, lockMinutes() * 60_000).catch(() => {});
         setUnlocked(true);
         await connect(secrets.current, assertActive);
       } finally { erase(opened); }
@@ -679,7 +714,7 @@ export default function Wallet() {
           {menu && <div className="w-menu" role="menu">
             <button type="button" role="menuitem" onClick={() => { copy(address); setMenu(false); }}><Copy size={16} /> Copy address</button>
             <button type="button" role="menuitem" onClick={() => { openSheet("receive"); }}><QrCode size={16} /> Show QR code</button>
-            <button type="button" role="menuitem" onClick={lock}><LockKeyhole size={16} /> Lock wallet</button>
+            <button type="button" role="menuitem" onClick={() => lock()}><LogOut size={16} /> Log out</button>
           </div>}
         </div>
         <span className="w-net"><i /> {deployment.cluster}<a className="w-home-mobile" href="/" aria-label="Falqon home"><img src={brand.mark} width={22} height={21} alt="" /></a></span>
@@ -738,8 +773,14 @@ export default function Wallet() {
           <h2 className="w-h2 w-h2-top">Security</h2>
           <div className="w-group">
             <Row label="Backup" value="Encrypted file" action={<button type="button" className="w-link" onClick={() => encrypted && downloadBackup(encrypted)}><Download size={15} /> Download</button>} />
-            <Row label="Auto-lock" value="After 5 minutes" />
-            <Row label="Lock now" value="" action={<button type="button" className="w-link" onClick={lock}><LockKeyhole size={15} /> Lock</button>} />
+            <Row label="Auto-lock" value={<span className="w-lock-choice" role="radiogroup" aria-label="Auto-lock after">
+              {LOCK_CHOICES.map((minutes) => <button key={minutes} type="button" role="radio" aria-checked={autoLock === minutes} onClick={() => {
+                setAutoLock(minutes);
+                try { localStorage.setItem(LOCK_KEY, String(minutes)); } catch { /* optional */ }
+                touchSession(minutes * 60_000).catch(() => {});
+              }}>{minutes === 60 ? "1 h" : `${minutes} min`}</button>)}
+            </span>} />
+            <Row label="Log out" value="Password needed to open again" action={<button type="button" className="w-link" onClick={() => lock()}><LogOut size={15} /> Log out</button>} />
           </div>
           <h2 className="w-h2">Advanced details</h2>
           <div className="w-group">
@@ -748,13 +789,8 @@ export default function Wallet() {
             <Row label="Key fingerprint" value={fingerprint ? short(fingerprint, 8) : "…"} mono />
             <Row label="Vault nonce" value={snapshot?.vault ? snapshot.vault.nonce.toString() : "Not activated"} mono />
             <Row label="Network" value={deployment.cluster} />
-            {deployment.program && <Row label="Program" value={<a className="w-link" href={programUrl(deployment.program)} target="_blank" rel="noreferrer">{short(deployment.program, 6)} <ExternalLink size={13} /></a>} mono />}
           </div>
-          <h2 className="w-h2">Vault</h2>
-          <div className="w-group">
-            <Row label="Send everything and close" value="" action={<button type="button" className="w-link" disabled={!active} onClick={() => openSheet("close")}>Close vault <ChevronRight size={15} /></button>} />
-          </div>
-          <p className="w-note">Falqon is unaudited. Only you can authorize transfers: there is no recovery without your backup and password.</p>
+          <p className="w-note">Keep your backup file and password safe. Only you can authorize transfers, and there is no recovery without them.</p>
         </div>}
       </div>}
     </div>

@@ -44,7 +44,7 @@ export function WalletShowcase() {
     return () => { observer.disconnect(); window.removeEventListener("scroll", onScroll); cancelAnimationFrame(frame); };
   }, []);
 
-  return <section ref={root} className="showcase section" aria-labelledby="showcase-title">
+  return <section ref={root} id="wallet-preview" className="showcase section" aria-labelledby="showcase-title">
     <div className="shell showcase-inner">
       <div className="showcase-copy reveal">
         <h2 id="showcase-title">Advanced security. Familiar experience.</h2>

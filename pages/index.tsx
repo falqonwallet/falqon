@@ -35,7 +35,7 @@ export default function Landing() {
         <div>
           <h1>A wallet for the post-quantum era.</h1>
           <p className="hero-description">Secure your Solana assets with a smart wallet powered by Falcon-512 post-quantum signatures. Your keys stay with you. Your vault verifies every authorized withdrawal on-chain.</p>
-          <div className="actions"><Button asChild><a href="/wallet">Launch Wallet</a></Button><Button asChild variant="outline"><a href="#technology">Explore Technology</a></Button></div>
+          <div className="actions"><Button asChild><a href="#wallet-preview">Take a Tour</a></Button><Button asChild variant="outline"><a href="#technology">Explore Technology</a></Button></div>
         </div>
         <ArchitectureVisual />
       </div>
@@ -166,7 +166,7 @@ export default function Landing() {
     </section>
     <section className="shell section two-col" id="proof">
       <div><h2>Don't trust. Verify.</h2>
-        <p className="prose">Read the source, check the program on-chain and inspect every transaction yourself. Open source is not an audit.</p>
+        <p className="prose">Read the source, check the program on-chain and inspect every transaction yourself.</p>
         <Button asChild variant="outline"><a href="/wallet">Open wallet</a></Button>
       </div>
       <div className="proof-block"><h3 className="proof-title">Release evidence</h3>

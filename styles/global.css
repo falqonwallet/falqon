@@ -661,3 +661,8 @@ button.w-swap-pill:hover { border-color: #555; }
 .w-swap-picker li strong { display: inline-flex; align-items: center; gap: 6px; }
 .w-swap-pick-side { display: grid; justify-items: end; gap: 1px; flex: none !important; }
 .w-swap-pick-side b { font: 600 13px var(--sans); color: var(--text); }
+
+.w-lock-choice { display: inline-flex; gap: 4px; }
+.w-lock-choice button { min-width: 52px; min-height: 32px; padding: 0 8px; border: 1px solid #343434; border-radius: 8px; background: transparent; color: var(--muted); font: 500 13px var(--sans); cursor: pointer; }
+.w-lock-choice button[aria-checked="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+html { scroll-behavior: smooth; }
