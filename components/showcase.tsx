@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
-import { Globe } from "lucide-react";
+import { Globe, Smartphone } from "lucide-react";
 import { Button } from "./ui/button";
+import { seekerStore } from "../packages/config";
 
 // Screens are real captures of the wallet (scripts/capture-showcase.mjs → public/showcase/*.png).
 const PHONES = [
@@ -58,6 +59,11 @@ export function WalletShowcase() {
           <p>Available on</p>
           <ul>
             <li><a href="/wallet"><Globe size={18} aria-hidden="true" /><span><strong>Browser</strong><small>Available now</small></span></a></li>
+            <li><a href={seekerStore.path} onClick={(event) => {
+              if (!/Android/i.test(navigator.userAgent) || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              window.location.href = seekerStore.deepLink;
+            }}><Smartphone size={18} aria-hidden="true" /><span><strong>Solana dApp Store</strong><small>Available on Seeker</small></span></a></li>
             <li aria-disabled="true"><span className="platform-off"><GooglePlayMark /><span><strong>Google Play</strong><small>Coming soon</small></span></span></li>
             <li aria-disabled="true"><span className="platform-off"><AppleMark /><span><strong>App Store</strong><small>Coming soon</small></span></span></li>
           </ul>

@@ -1,16 +1,19 @@
 import Head from "next/head";
 import { PublicKey } from "@solana/web3.js";
 import {
-  ArrowDownLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, Clock, Copy, Download, ExternalLink, Eye, EyeOff,
+  ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Check, ChevronDown, ChevronRight, Clock, Copy, Download, ExternalLink, Eye, EyeOff,
   Image as ImageIcon, LockKeyhole, QrCode, Settings, ShieldCheck, Upload, Wallet as WalletIcon, X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
-import { brand, deployment, falqMarket, falqToken, programUrl, transactionUrl } from "../packages/config";
+import { SwapPreview, type SwapActions } from "../components/swap-preview";
+import { FALQ_SIDE, SOL_SIDE, swapIntent, type SwapRoute } from "../packages/sdk/swap";
+import { brand, deployment, falqMarket, falqToken, programUrl, swapLookupTable, swapPreview, transactionUrl } from "../packages/config";
 import { decryptBackup, encryptBackup, walletStorage, type WalletSecrets } from "../packages/falcon/backup";
 import { loadFalcon, padSignature } from "../packages/falcon";
 import { openChain, readVault, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, tokenIntent, vaultIntent, type Chain } from "../packages/sdk/client";
 import { CLOSE_VAULT, equalBytes, formatSol, parseSol, RELAY_REIMBURSEMENT, VAULT_SIZE, WITHDRAW_SOL, WITHDRAW_TOKEN, type VaultInstruction } from "../packages/sdk/protocol";
+import { formatUnits, parseUnits } from "../packages/sdk/amount";
 
 type Vault = Awaited<ReturnType<typeof readVault>>;
 type Snapshot = { chain: Chain; vault: Vault; lamports: bigint; rent: bigint; history: Awaited<ReturnType<Chain["connection"]["getSignaturesForAddress"]>> };
@@ -18,7 +21,7 @@ type TokenHolding = { mint: string; program: string; account?: string; amount: b
 type Review = { to: string; amount: bigint; instruction: VaultInstruction; nonce: bigint; asset: TokenHolding | null; reimbursement: bigint; createsAccount: boolean };
 type Stage = "welcome" | "create" | "restore" | "unlock" | "replace";
 type Tab = "wallet" | "collectibles" | "activity" | "settings";
-type Sheet = null | "send" | "receive" | "close";
+type Sheet = null | "send" | "receive" | "close" | "swap";
 type Progress = null | "signing" | "submitting" | "confirming" | "done";
 type Activity = { signature: string; time: number | null; kind: "received" | "sent" | "activated" | "closed" | "other"; amount: bigint; counterparty?: string; failed: boolean; symbol: string; decimals: number };
 
@@ -34,19 +37,6 @@ const TABS: Array<{ id: Tab; label: string; icon: ReactNode }> = [
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Something went wrong. Try again.";
 const short = (value: string, size = 4) => `${value.slice(0, size)}…${value.slice(-size)}`;
 const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
-const formatUnits = (value: bigint, decimals: number) => {
-  if (decimals === 9) return formatSol(value);
-  const base = 10n ** BigInt(decimals);
-  const fraction = (value % base).toString().padStart(decimals, "0").replace(/0+$/, "");
-  return `${(value / base).toLocaleString("en-US")}${fraction ? `.${fraction}` : ""}`;
-};
-function parseUnits(value: string, decimals: number) {
-  if (!new RegExp(`^\\d{1,20}(\\.\\d{1,${decimals}})?$`).test(value)) throw new Error(`Enter an amount with up to ${decimals} decimal places.`);
-  const [whole, fraction = ""] = value.split(".");
-  const amount = BigInt(whole) * 10n ** BigInt(decimals) + BigInt(fraction.padEnd(decimals, "0") || "0");
-  if (amount === 0n) throw new Error("Enter an amount greater than zero.");
-  return amount;
-}
 const usd = (sol: bigint, price: number | null) => price === null ? null
   : (Number(sol) / 1e9 * price).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
@@ -493,6 +483,50 @@ export default function Wallet() {
     }).finally(() => setProgress((value) => (value === "done" ? value : null)));
   }
 
+  // Falcon-authorized swaps (enabled when the swap lookup table is configured).
+  const swapActions: SwapActions | undefined = swapLookupTable && snapshot?.vault ? {
+    prepare: async (direction, amount, slippage) => {
+      const params = new URLSearchParams({ vault: snapshot.chain.vault.toBase58(), direction, amount: amount.toString(), slippage: String(slippage) });
+      const reply = await fetch(`/api/swap/build?${params}`, { cache: "no-store" });
+      const data = await reply.json() as { error?: string; route: SwapRoute; outAmount: string; minOut: string; reimbursement: string;
+        costs: { fee: number; wsolRent: number; setup: number }; setupNeeded: boolean };
+      if (!reply.ok) throw new Error(data.error ?? "Could not prepare this swap.");
+      return { direction, amount, minOut: BigInt(data.minOut), outAmount: BigInt(data.outAmount), reimbursement: BigInt(data.reimbursement),
+        costs: data.costs, setupNeeded: data.setupNeeded, route: data.route };
+    },
+    authorize: async (prepared, onPhase) => {
+      const keys = secrets.current;
+      if (!keys || !snapshot) throw new Error("Unlock the wallet first.");
+      const { chain } = snapshot;
+      const current = await readVault(chain);
+      if (!current) throw new Error("Activate your vault before swapping.");
+      const expires = BigInt(await chain.connection.getSlot("confirmed")) + 150n;
+      const terms = { amount: prepared.amount, minOut: prepared.minOut, nonce: current.nonce, expires, reimbursement: prepared.reimbursement };
+      const [input, output] = prepared.direction === "sol-falq" ? [SOL_SIDE, FALQ_SIDE] : [FALQ_SIDE, SOL_SIDE];
+      const route = prepared.route as SwapRoute;
+      const domain = [...chain.deploymentDomain].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const falcon = await loadFalcon();
+      const intent = await swapIntent(domain, chain.program, chain.vault, input, output, terms, route);
+      const proof = falcon.sign(intent, keys.secretKey);
+      if (!falcon.verify(intent, proof, keys.publicKey)) throw new Error("The signature failed a local check, so nothing was sent.");
+      const padded = padSignature(proof);
+      onPhase("signed", [...padded].map((b) => b.toString(16).padStart(2, "0")).join(""));
+      onPhase("submitting");
+      const reply = await fetch("/api/relay", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
+        action: "swap", publicKey: b64(keys.publicKey), direction: prepared.direction, route,
+        amount: terms.amount.toString(), minOut: terms.minOut.toString(), nonce: terms.nonce.toString(), expires: terms.expires.toString(),
+        reimbursement: terms.reimbursement.toString(), signature: b64(padded),
+      }) });
+      const data = await reply.json().catch(() => ({})) as { signature?: string; error?: string };
+      if (!reply.ok || !data.signature) throw new Error(data.error ?? "The network is busy. Try again.");
+      onPhase("confirming");
+      await confirm(chain, data.signature);
+      onPhase("done");
+      refresh(chain).catch(() => {});
+      return { explorer: transactionUrl(data.signature) };
+    },
+  } : undefined;
+
   function copy(value: string, label = "Address copied") {
     navigator.clipboard.writeText(value).then(() => notify(label)).catch(() => {});
   }
@@ -636,7 +670,9 @@ export default function Wallet() {
           <div className="w-actions">
             <button type="button" onClick={() => openSheet("send")} disabled={!active}><span><ArrowUpRight size={20} /></span>Send</button>
             <button type="button" onClick={() => openSheet("receive")}><span><QrCode size={20} /></span>Receive</button>
-            <button type="button" onClick={() => copy(address)} disabled={!address}><span><Copy size={20} /></span>Copy</button>
+            {swapPreview
+              ? <button type="button" onClick={() => openSheet("swap")}><span><ArrowLeftRight size={20} /></span>Swap</button>
+              : <button type="button" onClick={() => copy(address)} disabled={!address}><span><Copy size={20} /></span>Copy</button>}
           </div>
           {snapshot && !active && <div className="w-callout">
             <strong>Add SOL to start</strong>
@@ -695,13 +731,24 @@ export default function Wallet() {
     </div>
 
     {sheet && <div className="w-sheet-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !busy) setSheet(null); }}>
-      <div className="w-sheet" role="dialog" aria-modal="true" aria-label={sheet === "receive" ? "Receive" : sheet === "close" ? "Send everything" : `Send ${selected?.symbol ?? "SOL"}`}>
+      <div className="w-sheet" role="dialog" aria-modal="true"
+        aria-label={sheet === "swap" ? "Swap" : sheet === "receive" ? "Receive" : sheet === "close" ? "Send everything" : `Send ${selected?.symbol ?? "SOL"}`}
+        onKeyDown={(event) => {
+          if (sheet !== "swap") return;
+          if (event.key === "Escape") { event.preventDefault(); setSheet(null); }
+          if (event.key !== "Tab") return;
+          const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), input"));
+          const first = buttons[0], last = buttons.at(-1);
+          if (event.shiftKey && event.target === first) { event.preventDefault(); last?.focus(); }
+          if (!event.shiftKey && event.target === last) { event.preventDefault(); first?.focus(); }
+        }}>
         <div className="w-sheet-head">
-          <h2>{sheet === "receive" ? "Receive" : sheet === "close" ? "Send everything" : progress === "done" ? "Sent" : review ? "Confirm" : `Send ${selected?.symbol ?? "SOL"}`}</h2>
+          <h2>{sheet === "swap" ? "Swap" : sheet === "receive" ? "Receive" : sheet === "close" ? "Send everything" : progress === "done" ? "Sent" : review ? "Confirm" : `Send ${selected?.symbol ?? "SOL"}`}</h2>
           <button type="button" className="w-icon-btn" onClick={() => setSheet(null)} disabled={busy} aria-label="Close"><X size={18} /></button>
         </div>
 
-        {sheet === "receive" ? <div className="w-receive">
+        {sheet === "swap" ? <SwapPreview solBalance={active ? balance : 0n} falqBalance={tokens ? falqHolding?.amount ?? 0n : null} actions={swapActions} />
+        : sheet === "receive" ? <div className="w-receive">
           {qr ? <img src={qr} width={240} height={240} alt="QR code for your Falqon address" /> : <div className="w-skel w-skel-qr" />}
           <p className="w-mono w-address">{address}</p>
           <Button onClick={() => copy(address)}><Copy size={16} /> Copy address</Button>

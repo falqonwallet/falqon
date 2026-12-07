@@ -10,6 +10,7 @@ export const WITHDRAW_TOKEN = 3;
 export const MAX_TOKEN_REIMBURSEMENT = 2_500_000n;
 export type VaultInstruction = typeof WITHDRAW_SOL | typeof CLOSE_VAULT | typeof WITHDRAW_TOKEN;
 export const PROTOCOL_VERSION = 2;
+export const DOMAIN_PREFIX = new TextEncoder().encode("FALQON-INTENT\0");
 export type VaultVersion = typeof PROTOCOL_VERSION;
 export const MAX_REIMBURSEMENT = 100_000n;
 /** Lamports a withdrawal repays to the relayer that paid its network fee (signed by Falcon). */

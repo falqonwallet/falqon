@@ -544,10 +544,10 @@ code, pre, input[name="recipient"], .history a { font-family: var(--mono); }
 .platforms small { display: block; color: var(--muted); font-size: 12px; }
 .platform-off { opacity: .55; cursor: default; }
 @media (max-width: 900px) {
-  .platforms ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .platforms ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .platforms li { min-width: 0; }
   .platforms a, .platform-off { display: flex; width: 100%; height: 100%; box-sizing: border-box; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; }
-  .platforms strong { font-size: 13px; white-space: nowrap; }
+  .platforms strong { font-size: 13px; }
   .platforms small { font-size: 11px; white-space: nowrap; }
 }
 
@@ -561,3 +561,60 @@ code, pre, input[name="recipient"], .history a { font-family: var(--mono); }
 .w-gate-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; }
 .w-check { display: flex; align-items: flex-start; gap: 10px; color: var(--text); font-size: 14px; line-height: 1.5; }
 .w-check input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: #fafafa; }
+
+/* Wallet: SOL and FALQ swap preview */
+.w-swap { display: grid; gap: 14px; }
+.w-swap > .button { width: 100%; }
+.w-swap-legs { display: grid; gap: 6px; position: relative; }
+.w-swap-leg { padding: 13px 14px; border: 1px solid #282828; border-radius: 16px; background: #151515; color: var(--muted); font-size: 13px; }
+.w-swap-leg:focus-within { border-color: var(--muted); }
+.w-swap-leg:first-child { padding-bottom: 19px; }
+.w-swap-leg:last-child { padding-top: 19px; }
+.w-swap-value { display: flex; align-items: center; gap: 8px; min-height: 48px; margin-top: 3px; }
+.w-swap-value input, .w-swap-value output { flex: 1; min-width: 0; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font: 600 clamp(23px, 7.5vw, 32px)/1.25 var(--heading); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.w-swap-value input:focus { outline: none; }
+.w-swap-value input::placeholder { color: #8f8f8f; }
+.w-swap-token { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px 6px 6px; border: 1px solid #343434; border-radius: 999px; color: var(--text); font-weight: 600; }
+.w-swap-token img { border-radius: 50%; }
+.w-swap-balance { margin: 1px 0 0; font-size: 12px; }
+.w-swap-estimate { margin-left: 4px; }
+.w-swap-direction.w-icon-btn { justify-self: center; z-index: 1; width: 44px; height: 44px; margin: -27px 0; border: 4px solid #111; background: #222; color: var(--text); }
+.w-swap-direction.w-icon-btn:hover { background: #333; }
+.w-swap-details { border: 1px solid #282828; border-radius: 14px; }
+.w-swap-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; color: var(--muted); font-size: 13px; min-height: 44px; }
+.w-swap-row + .w-swap-row { border-top: 1px solid #282828; }
+.w-swap-row strong { color: var(--text); text-align: right; overflow-wrap: anywhere; }
+.w-swap-slippage { display: flex; gap: 4px; }
+.w-swap-slippage button { min-width: 42px; min-height: 32px; padding: 0 5px; border-radius: 8px; border: 1px solid #343434; background: transparent; color: var(--muted); font: 600 12px var(--sans); cursor: pointer; }
+.w-swap-slippage button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+.w-swap-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; }
+.w-swap-status .w-note, .w-swap-note { margin: 0; }
+.w-swap-note { text-align: center; }
+
+/* Falcon-authorized swap: review, lattice seal and progress */
+.w-swap-review, .w-swap-progress { display: grid; gap: 12px; }
+.w-swap-review small { display: block; color: var(--muted); font-size: 11px; }
+.w-swap-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+.w-seal { display: flex; align-items: center; gap: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.w-seal svg { flex: none; }
+.w-seal circle { fill: #5a5a5a; transition: fill .3s; }
+.w-seal line { stroke: var(--text); stroke-width: 1; stroke-linecap: round; stroke-dasharray: 24; stroke-dashoffset: 24; opacity: .75; animation: w-seal-link .5s ease-out forwards; }
+.w-seal[data-phase="signing"] line { animation-iteration-count: infinite; animation-direction: alternate; animation-duration: .9s; }
+.w-seal:not([data-phase="signing"]) circle { fill: var(--text); }
+.w-seal-lock circle { fill: var(--bg); stroke: var(--text); stroke-width: 1.5; animation: w-seal-lock .35s cubic-bezier(.22, 1, .36, 1) both; transform-origin: center; transform-box: fill-box; }
+.w-seal-lock path { fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.w-seal div { display: grid; gap: 2px; min-width: 0; }
+.w-seal strong { font: 600 15px/1.3 var(--heading); letter-spacing: -.01em; }
+.w-seal-bytes { font: 400 12px/1.4 var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-seal-caption { font-size: 12px; color: var(--muted); }
+.w-swap-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.w-swap-steps li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+.w-swap-steps li > span { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border: 1px solid #404040; border-radius: 50%; font: 400 11px var(--mono); }
+.w-swap-steps li[data-done] { color: var(--text); }
+.w-swap-steps li[data-done] > span { background: var(--text); color: var(--bg); border-color: var(--text); }
+@keyframes w-seal-link { to { stroke-dashoffset: 0; } }
+@keyframes w-seal-lock { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .w-seal line { animation: none; stroke-dashoffset: 0; }
+  .w-seal-lock circle { animation: none; }
+}

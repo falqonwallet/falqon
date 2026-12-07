@@ -1,7 +1,9 @@
 import handler from "vinext/server/fetch-handler";
-import { deployment, falqMarket } from "../packages/config";
+import { deployment, falqMarket, swapPreview } from "../packages/config";
 import { handleFalqPrice } from "./falq-price";
 import { handlePrice, handleRelay, handleRpc, type RelayEnv } from "./relay";
+import { handleSwapQuote } from "./swap-quote";
+import { handleSwapBuild } from "./swap";
 
 // Cloudflare Workers global (absent in plain Node, e.g. the smoke test).
 declare const HTMLRewriter: {
@@ -21,6 +23,7 @@ const policy = [
   "form-action 'self'",
   "frame-ancestors 'none'",
   "worker-src 'self'",
+  "manifest-src 'self'",
 ].join("; ");
 
 export default {
@@ -38,6 +41,10 @@ export default {
           ? await handleRpc(args[0] as Request, (args[1] ?? {}) as RelayEnv)
           : url.pathname === "/api/price"
             ? await handlePrice()
+          : url.pathname === "/api/swap/build" && swapPreview
+            ? await handleSwapBuild(args[0] as Request, (args[1] ?? {}) as RelayEnv & { JUPITER_API_KEY?: string })
+          : url.pathname === "/api/swap/quote" && swapPreview
+            ? await handleSwapQuote(args[0] as Request, (args[1] ?? {}) as { JUPITER_API_KEY?: string })
           : url.pathname === falqMarket.pricePath
             ? await handleFalqPrice(args[0] as Request, (args[1] ?? {}) as RelayEnv)
             : await handler.fetch(...args);

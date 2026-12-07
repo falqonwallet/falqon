@@ -1,4 +1,5 @@
 mod protocol;
+mod swap;
 
 use protocol::{
     can_close, initial_nonce, Withdrawal, CLOSE_VAULT, MAX_REIMBURSEMENT, MAX_TOKEN_REIMBURSEMENT,
@@ -55,6 +56,8 @@ pub fn process_instruction(
             move_sol(program, accounts, wire, instruction)
         }
         Some((&WITHDRAW_TOKEN, wire)) => move_token(program, accounts, wire),
+        Some((&protocol::SWAP, wire)) => swap::swap(program, accounts, wire),
+        Some((&protocol::SYNC_NOOP, [])) => Ok(()),
         _ => Err(ProgramError::InvalidInstructionData),
     }
 }

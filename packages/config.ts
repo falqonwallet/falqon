@@ -1,4 +1,11 @@
 const marketPairPath = "solana/csmnxon8fnnmfe28zliuyerpkwbb4xvurmktwwinn5dd";
+const seekerPackage = "com.falqonwallet.wallet";
+
+export const seekerStore = {
+  packageId: seekerPackage,
+  path: "/seeker",
+  deepLink: `solanadappstore://details?id=${seekerPackage}`,
+} as const;
 
 export const falqMarket = {
   ticker: "FALQ",
@@ -46,6 +53,10 @@ const verificationEnabled = import.meta.env.VITE_FALQON_ENABLE_VAULT === "true";
 const cluster = import.meta.env.VITE_FALQON_CLUSTER;
 const localRpc = "http://127.0.0.1:8899";
 const mainnet = cluster === "mainnet";
+export const swapPreview = mainnet && import.meta.env.VITE_FALQON_SWAP_PREVIEW === "true";
+/** Address lookup table (relayer-owned, mainnet) holding the fixed accounts of the FALQ/SOL swap route.
+ *  Swap execution is enabled only when it is set; the quote preview works without it. */
+export const swapLookupTable = (import.meta.env.VITE_FALQON_SWAP_LOOKUP_TABLE as string | undefined) || "";
 
 // Public, browser-safe RPC endpoints only. Private RPC URLs with API keys belong to the relayer (FALQON_RELAY_RPC).
 export const deployment = {

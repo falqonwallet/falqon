@@ -16,6 +16,11 @@ test-ledger/
 .dev.vars*
 *.pem
 *.key
+*.jks
+*.keystore
+*.p12
+*.apk
+*.aab
 *-keypair.json
 *backup*.json
 public/crypto/

@@ -14,6 +14,9 @@ const routes = new Map([
   ["/", /A wallet for the.*post-quantum/s],
   ["/docs", /Use Falqon Wallet\./],
   ["/wallet", /Wallet \| Falqon/],
+  ["/terms", /Terms of Service \| Falqon/],
+  ["/privacy", /Privacy Policy \| Falqon/],
+  ["/seeker", /Falqon Wallet for Seeker/],
 ]);
 const env = { ASSETS: { fetch: async () => new Response(null, { status: 404 }) } };
 const context = { waitUntil() {}, passThroughOnException() {} };
@@ -24,6 +27,7 @@ for (const [path, heading] of routes) {
   const reply = await worker.fetch(new Request(`https://falqon.invalid${path}`), env, context);
   assert.equal(reply.status, 200);
   assert.match(reply.headers.get("content-security-policy"), /script-src 'self' 'wasm-unsafe-eval'/);
+  assert.match(reply.headers.get("content-security-policy"), /manifest-src 'self'/);
   assert.equal(reply.headers.get("x-content-type-options"), "nosniff");
   const html = await reply.text();
   assert.match(html, heading);
@@ -35,7 +39,12 @@ for (const [path, heading] of routes) {
   for (const [script] of html.matchAll(/<script\b[^>]*>/g)) {
     assert.match(script, /\bsrc=|\btype="application\/json"/, "CSP disallows an executable inline script");
   }
-  if (path === "/") assert.match(html, /aria-label="Wallet authorization comparison"/);
+  if (path === "/") {
+    assert.match(html, /aria-label="Wallet authorization comparison"/);
+    assert.match(html, /href="\/seeker"[^>]*>.*?Solana dApp Store<\/strong><small>Available on Seeker/s);
+  }
+  if (path === "/wallet") assert.match(html, /rel="manifest" href="\/manifest.webmanifest"/);
+  if (path === "/seeker") assert.match(html, /href="solanadappstore:\/\/details\?id=com\.falqonwallet\.wallet"/);
   console.log(`${path} — served by the built worker module`);
 }
 
@@ -76,4 +85,36 @@ try {
   console.log("/api/falq-price — pair, cache, unavailable price and GET-only behavior");
 } finally {
   globalThis.fetch = fetchUpstream;
+}
+
+if (process.env.FALQON_TEST_SWAP_PREVIEW === "1") {
+  const url = "https://falqon.invalid/api/swap/quote";
+  const getQuote = (params, init) => worker.fetch(new Request(`${url}?${params}`, init), env, context);
+  const good = "direction=sol-falq&amount=10000000&slippage=50";
+  const invalid = "direction=sol-falq&amount=18446744073709551616&slippage=50";
+  assert.equal((await getQuote(good, { method: "POST" })).status, 405);
+  assert.equal((await getQuote(invalid)).status, 400);
+  try {
+    globalThis.fetch = async (input) => {
+      const query = new URL(input);
+      assert.equal(query.origin + query.pathname, "https://api.jup.ag/swap/v2/build");
+      assert.equal(query.searchParams.get("amount"), "10000000");
+      assert.equal(query.searchParams.get("slippageBps"), "50");
+      return Response.json({
+        inputMint: query.searchParams.get("inputMint"), outputMint: query.searchParams.get("outputMint"),
+        inAmount: "10000000", outAmount: "54321", otherAmountThreshold: "54049",
+        swapInstruction: { data: "not returned to the quote client" },
+      });
+    };
+    const reply = await getQuote(good);
+    assert.equal(reply.status, 200);
+    assert.deepEqual(await reply.json(), { outAmount: "54321", minOut: "54049" });
+    globalThis.fetch = async () => Response.json({ error: "No routes found" }, { status: 400 });
+    assert.equal((await getQuote(good)).status, 422);
+    globalThis.fetch = async () => Response.json({ error: "Too many requests" }, { status: 429, headers: { "Retry-After": "0.001" } });
+    assert.equal((await getQuote(good)).status, 503);
+    console.log("/api/swap/quote — read-only response, amount validation and upstream errors");
+  } finally {
+    globalThis.fetch = fetchUpstream;
+  }
 }

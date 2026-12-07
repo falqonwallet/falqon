@@ -84,7 +84,7 @@ export function SiteFooter() {
   return <footer className="site-footer">
     <div className="shell foot-inner">
       <div><a className="wordmark" href="/" aria-label="Falqon home"><img src={brand.wordmark} alt="" width="116" height="28" /></a><p>{brand.tagline}</p></div>
-      <nav aria-label="Footer navigation"><a href="/#technology">Technology</a><a href="/docs">Documentation</a><a href="/wallet">Wallet</a><a href="https://stake.falqonwallet.com">Stake</a></nav>
+      <nav aria-label="Footer navigation"><a href="/#technology">Technology</a><a href="/docs">Documentation</a><a href="/wallet">Wallet</a><a href="https://stake.falqonwallet.com">Stake</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
       <div className="foot-meta">
         <ul className="social" aria-label="Falqon elsewhere">
           <li><SocialLink href={brand.social.github} label="Falqon on GitHub"><GitHubMark /></SocialLink></li>

@@ -8,6 +8,7 @@ import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Tr
 import { deployment } from "../packages/config";
 import { CLOSE_VAULT, RELAY_REIMBURSEMENT, VAULT_SEED, VAULT_SIZE, WITHDRAW_SOL, WITHDRAW_TOKEN, withdrawalFields } from "../packages/sdk/protocol";
 import { associatedTokenAddress, createAssociatedTokenIx, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "../packages/sdk/client";
+import { relaySwap } from "./swap";
 
 export type RelayEnv = { FALQON_RELAYER_SECRET?: string; FALQON_RELAY_RPC?: string };
 
@@ -98,7 +99,8 @@ export async function handleRelay(request: Request, env: RelayEnv): Promise<Resp
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
   if (limited(request.headers.get("cf-connecting-ip") ?? "local")) return json({ error: "Too many requests. Try again in a minute." }, 429);
   const length = Number(request.headers.get("content-length") ?? "0");
-  if (length > 4096) return json({ error: "Request too large." }, 413);
+  // Swaps carry the Falcon public key, signature and the Jupiter route (~4–5 KB as JSON).
+  if (length > 8192) return json({ error: "Request too large." }, 413);
 
   try {
     const body = await request.json() as Record<string, unknown>;
@@ -108,6 +110,7 @@ export async function handleRelay(request: Request, env: RelayEnv): Promise<Resp
     const publicKey = decode(body.publicKey, PUBLIC_KEY_BYTES);
     const fingerprint = new Uint8Array(await crypto.subtle.digest("SHA-256", publicKey));
     const [vault] = PublicKey.findProgramAddressSync([VAULT_SEED, fingerprint], program);
+    if (body.action === "swap") return await relaySwap(body, connection, payer, vault);
     let instruction: TransactionInstruction;
     const prelude: TransactionInstruction[] = [];
 

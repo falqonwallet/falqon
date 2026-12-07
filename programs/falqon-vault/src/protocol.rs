@@ -3,6 +3,17 @@ pub const INTENT_SIZE: usize = 178;
 pub const WITHDRAW_SOL: u8 = 1;
 pub const CLOSE_VAULT: u8 = 2;
 pub const WITHDRAW_TOKEN: u8 = 3;
+/// Falcon-authorized swap through Jupiter (protocol v2 vaults; existing instructions are unchanged).
+pub const SWAP: u8 = 4;
+/// No-op used by `swap` (self-CPI) so the runtime syncs a manual lamport move before the next CPI. Changes nothing.
+pub const SYNC_NOOP: u8 = 5;
+/// prefix(14) version(1) instruction(1) domain program vault input_mint output_mint (5×32)
+/// amount min_out nonce expires reimbursement (5×8) route_hash(32)
+pub const SWAP_INTENT_SIZE: usize = 16 + 160 + 40 + 32;
+pub const SWAP_FIELDS: usize = 40;
+/// Swaps may also repay one-time setup the relayer paid for this vault (its FALQ account and the DEX's per-user
+/// account) plus the per-swap wSOL account rent, which returns to the vault when that account closes.
+pub const MAX_SWAP_REIMBURSEMENT: u64 = 6_000_000;
 pub const ASSET_TOKEN: u8 = 1;
 pub const TOKEN_INTENT_SIZE: usize = INTENT_SIZE + 64;
 pub const MAX_EXPIRY_SLOTS: u64 = 450;
@@ -103,6 +114,56 @@ impl Withdrawal {
         bytes[144] = ASSET_TOKEN;
         bytes[INTENT_SIZE..INTENT_SIZE + 32].copy_from_slice(mint);
         bytes[INTENT_SIZE + 32..].copy_from_slice(token_program);
+        bytes
+    }
+}
+
+
+/// Signed swap terms. The route hash binds the exact Jupiter instruction (account metas and data).
+#[derive(Clone, Copy)]
+pub struct SwapRequest {
+    pub amount: u64,
+    pub min_out: u64,
+    pub nonce: u64,
+    pub expires: u64,
+    pub reimbursement: u64,
+}
+
+impl SwapRequest {
+    pub fn from_wire(data: &[u8]) -> Option<Self> {
+        if data.len() != SWAP_FIELDS {
+            return None;
+        }
+        let field = |i: usize| u64::from_le_bytes(data[i * 8..i * 8 + 8].try_into().unwrap());
+        let request = Self { amount: field(0), min_out: field(1), nonce: field(2), expires: field(3), reimbursement: field(4) };
+        (request.reimbursement <= MAX_SWAP_REIMBURSEMENT && request.min_out > 0).then_some(request)
+    }
+
+    pub fn as_withdrawal(self) -> Withdrawal {
+        Withdrawal { amount: self.amount, nonce: self.nonce, expires: self.expires, reimbursement: self.reimbursement }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn intent(
+        self,
+        domain: &[u8; 32],
+        program: &[u8; 32],
+        vault: &[u8; 32],
+        input_mint: &[u8; 32],
+        output_mint: &[u8; 32],
+        route_hash: &[u8; 32],
+    ) -> [u8; SWAP_INTENT_SIZE] {
+        let mut bytes = [0; SWAP_INTENT_SIZE];
+        bytes[..14].copy_from_slice(DOMAIN_PREFIX);
+        bytes[14] = PROTOCOL_VERSION;
+        bytes[15] = SWAP;
+        for (i, part) in [domain, program, vault, input_mint, output_mint].iter().enumerate() {
+            bytes[16 + i * 32..48 + i * 32].copy_from_slice(*part);
+        }
+        for (i, value) in [self.amount, self.min_out, self.nonce, self.expires, self.reimbursement].iter().enumerate() {
+            bytes[176 + i * 8..184 + i * 8].copy_from_slice(&value.to_le_bytes());
+        }
+        bytes[216..248].copy_from_slice(route_hash);
         bytes
     }
 }
