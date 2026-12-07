@@ -10,7 +10,8 @@ import { CLOSE_VAULT, RELAY_REIMBURSEMENT, VAULT_SEED, VAULT_SIZE, WITHDRAW_SOL,
 import { associatedTokenAddress, createAssociatedTokenIx, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "../packages/sdk/client";
 import { relaySwap } from "./swap";
 
-export type RelayEnv = { FALQON_RELAYER_SECRET?: string; FALQON_RELAY_RPC?: string; JUPITER_API_KEY?: string };
+export type RelayEnv = { FALQON_RELAYER_SECRET?: string; FALQON_RELAY_RPC?: string; JUPITER_API_KEY?: string;
+  SWAP_STATE?: { get(key: string): Promise<string | null>; put(key: string, value: string): Promise<void> } };
 
 const PUBLIC_KEY_BYTES = 897;
 const SIGNATURE_BYTES = 666;

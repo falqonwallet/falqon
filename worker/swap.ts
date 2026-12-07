@@ -19,7 +19,10 @@ const SWAP_FEE = 5_000 + Math.ceil((400_000 * PRICE) / 1_000_000);
 const SETUP_FEE = 5_000 + Math.ceil((200_000 * PRICE) / 1_000_000);
 const SLIPPAGES = new Set([50, 100, 300]);
 const amountPattern = /^[1-9]\d{0,19}$/;
-type Env = { FALQON_RELAY_RPC?: string; JUPITER_API_KEY?: string };
+/** Minimal Workers KV surface: remembers each vault's lookup table so a failed or slow request never loses it. */
+type Kv = { get(key: string): Promise<string | null>; put(key: string, value: string): Promise<void> };
+type Env = { FALQON_RELAY_RPC?: string; JUPITER_API_KEY?: string; SWAP_STATE?: Kv };
+const tableKey = (vault: PublicKey) => `table:${vault.toBase58()}`;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 const connectionFor = (env: Env) => new Connection(env.FALQON_RELAY_RPC || deployment.rpc, "confirmed");
 
@@ -36,14 +39,25 @@ function vaultAccounts(vault: PublicKey, token: SwapSide, usesPump: boolean) {
   return [vault, associatedTokenAddress(vault, NATIVE_MINT, TOKEN_PROGRAM), associatedTokenAddress(vault, token.mint, token.tokenProgram), ...(usesPump ? [volumeAccumulator(vault)] : [])];
 }
 
-/** A vault lookup table is usable only if the relayer controls it and its first entry is this vault. */
-async function vaultTable(connection: Connection, address: string | null, vault: PublicKey, relayer: PublicKey) {
+/** A vault lookup table is usable only if the relayer controls it and its first entry is this vault. An empty table
+ *  is accepted only when the server itself recorded it for this vault (created, extension still pending). */
+async function vaultTable(connection: Connection, address: string | null, vault: PublicKey, relayer: PublicKey, allowEmpty = false) {
   if (!address) return null;
   try {
     const table = (await connection.getAddressLookupTable(new PublicKey(address))).value;
-    if (!table || !table.state.authority?.equals(relayer) || !table.state.addresses[0]?.equals(vault) || table.state.deactivationSlot !== BigInt("18446744073709551615")) return null;
+    if (!table || !table.state.authority?.equals(relayer) || table.state.deactivationSlot !== BigInt("18446744073709551615")) return null;
+    const first = table.state.addresses[0];
+    if (first ? !first.equals(vault) : !allowEmpty) return null;
     return table;
   } catch { return null; }
+}
+
+/** The vault's table: the one the client remembers, otherwise the one this server recorded for the vault. */
+async function findVaultTable(connection: Connection, env: Env, given: string | null, vault: PublicKey, relayer: PublicKey) {
+  const fromClient = await vaultTable(connection, given, vault, relayer);
+  if (fromClient) return fromClient;
+  const stored = await env.SWAP_STATE?.get(tableKey(vault)).catch(() => null);
+  return stored ? vaultTable(connection, stored, vault, relayer, true) : null;
 }
 
 
@@ -96,7 +110,7 @@ async function plan(connection: Connection, env: Env, relayer: PublicKey, vault:
   const token = inputMint.equals(NATIVE_MINT) ? output : input;
   const shared = swapLookupTable ? (await connection.getAddressLookupTable(new PublicKey(swapLookupTable))).value : null;
   if (!shared) throw new Error("unavailable");
-  const table = await vaultTable(connection, tableAddress, vault, relayer);
+  const table = await findVaultTable(connection, env, tableAddress, vault, relayer);
 
   for (const maxAccounts of ["26", "20", "16"]) {
     const query = new URLSearchParams({ inputMint: inputMint.toBase58(), outputMint: outputMint.toBase58(), amount, slippageBps: String(slippage), taker: vault.toBase58(), maxAccounts });
@@ -151,20 +165,28 @@ export async function handleSwapBuild(request: Request, env: Env & { FALQON_RELA
   } catch (error) { return errorFor(error); }
 }
 
-async function sendAndConfirm(connection: Connection, payer: Keypair, instructions: TransactionInstruction[]) {
+async function sendAndConfirm(connection: Connection, payer: Keypair, instructions: TransactionInstruction[], simulate = true) {
   const block = await connection.getLatestBlockhash("confirmed");
   const tx = new Transaction({ feePayer: payer.publicKey, ...block }).add(
     ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 }), ComputeBudgetProgram.setComputeUnitPrice({ microLamports: PRICE }), ...instructions);
   tx.sign(payer);
-  const sim = await connection.simulateTransaction(tx);
-  if (sim.value.err) throw new Error("setup-failed");
+  if (simulate) {
+    const sim = await connection.simulateTransaction(tx);
+    if (sim.value.err) throw new Error("setup-failed");
+  }
   const signature = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: true, maxRetries: 8 });
-  const result = await connection.confirmTransaction({ signature, ...block }, "confirmed");
-  if (result.value.err) throw new Error("setup-failed");
+  try {
+    const result = await connection.confirmTransaction({ signature, ...block }, "confirmed");
+    if (result.value.err) throw new Error("setup-failed");
+  } catch {
+    // A slow confirmation is not a failure: ask the chain what actually happened.
+    const status = (await connection.getSignatureStatus(signature, { searchTransactionHistory: true })).value;
+    if (!status || status.err) throw new Error("setup-failed");
+  }
 }
 
 /** One-time setup for this vault and token, all paid by the relayer and repaid by the signed reimbursement. */
-async function runSetup(connection: Connection, payer: Keypair, vault: PublicKey, p: Plan): Promise<PublicKey> {
+async function runSetup(connection: Connection, payer: Keypair, vault: PublicKey, p: Plan, env: Env): Promise<PublicKey> {
   const pre: TransactionInstruction[] = [];
   if (p.needTokenAccount) pre.push(createAssociatedTokenIx(payer.publicKey, vault, p.token.mint, p.token.tokenProgram));
   if (p.needAccumulator) pre.push((await swapSetupIxs(payer.publicKey, vault))[1]);
@@ -172,11 +194,16 @@ async function runSetup(connection: Connection, payer: Keypair, vault: PublicKey
   let table = p.table?.key ?? null;
   if (p.missing.length) {
     if (!table) {
-      // The Core-BPF lookup-table program wants a very recent slot; retry a few times.
+      // The Core-BPF lookup-table program wants a very recent slot, which a simulation against an older bank rejects,
+      // so these are sent without simulating. The address is recorded first and the chain is checked after every try,
+      // so a slow or failed request can never lose a table that did get created.
       for (let i = 0; i < 5 && !table; i++) {
         const [create, address] = AddressLookupTableProgram.createLookupTable({ authority: payer.publicKey, payer: payer.publicKey, recentSlot: (await connection.getSlot("processed")) - 1 });
         const extend = AddressLookupTableProgram.extendLookupTable({ lookupTable: address, authority: payer.publicKey, payer: payer.publicKey, addresses: p.missing });
-        try { await sendAndConfirm(connection, payer, [create, extend]); table = address; } catch { /* retry with a fresher slot */ }
+        await env.SWAP_STATE?.put(tableKey(vault), address.toBase58()).catch(() => {});
+        try { await sendAndConfirm(connection, payer, [create, extend], false); } catch { /* checked below */ }
+        const made = await vaultTable(connection, address.toBase58(), vault, payer.publicKey);
+        if (made) table = address;
       }
       if (!table) throw new Error("setup-failed");
     } else {
@@ -191,7 +218,7 @@ async function runSetup(connection: Connection, payer: Keypair, vault: PublicKey
 }
 
 /** Relayer side of a swap. `vault` is derived by the caller from the submitted Falcon public key. */
-export async function relaySwap(body: Record<string, unknown>, connection: Connection, payer: Keypair, vault: PublicKey, _env: Env) {
+export async function relaySwap(body: Record<string, unknown>, connection: Connection, payer: Keypair, vault: PublicKey, env: Env) {
   if (!swapLookupTable) return json({ error: "Swaps are not available yet." }, 503);
   let inputMint: PublicKey, outputMint: PublicKey;
   try { inputMint = new PublicKey(String(body.inputMint)); outputMint = new PublicKey(String(body.outputMint)); } catch { return json({ error: "Malformed request." }, 400); }
@@ -212,7 +239,7 @@ export async function relaySwap(body: Record<string, unknown>, connection: Conne
     const token = inputMint.equals(NATIVE_MINT) ? output : input;
     const shared = (await connection.getAddressLookupTable(new PublicKey(swapLookupTable))).value;
     if (!shared) throw new Error("unavailable");
-    const table = await vaultTable(connection, typeof body.table === "string" ? body.table : null, vault, payer.publicKey);
+    const table = await findVaultTable(connection, env, typeof body.table === "string" ? body.table : null, vault, payer.publicKey);
     const evaluated = await evaluate(connection, payer.publicKey, vault, input, output, token, route, jupiterTablesIn, table, shared, terms.amount);
     if (!evaluated) throw new Error("no-route");
     p = { route, outAmount: "0", minOut: terms.minOut.toString(), jupiterTables: jupiterTablesIn, input, output, token, ...evaluated };
@@ -220,7 +247,7 @@ export async function relaySwap(body: Record<string, unknown>, connection: Conne
   if (terms.reimbursement !== p.reimbursement) return json({ error: "Fees changed. Review the swap again.", reimbursement: p.reimbursement.toString() }, 409);
 
   let table: PublicKey;
-  try { table = await runSetup(connection, payer, vault, p); } catch { return json({ error: "Could not prepare your wallet for this swap. Try again." }, 502); }
+  try { table = await runSetup(connection, payer, vault, p, env); } catch { return json({ error: "Setting up your wallet for this token took too long. Nothing was swapped. Please try again." }, 502); }
   const tables = (await Promise.all([swapLookupTable, table.toBase58(), ...jupiterTablesIn]
     .map((k) => connection.getAddressLookupTable(new PublicKey(k))))).map((r) => r.value).filter(Boolean) as AddressLookupTableAccount[];
   const block = await connection.getLatestBlockhash("confirmed");

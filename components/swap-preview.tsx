@@ -130,6 +130,7 @@ export function SwapPreview({ actions, disabledReason }: { actions?: SwapActions
   const [signatureHex, setSignatureHex] = useState<string>();
   const [result, setResult] = useState<{ explorer: string } | null>(null);
   const [failure, setFailure] = useState("");
+  const [setupHint, setSetupHint] = useState(false);
   const sol = QUICK_TOKENS[0];
   const input = buying ? sol : token;
   const output = buying ? token : sol;
@@ -172,11 +173,12 @@ export function SwapPreview({ actions, disabledReason }: { actions?: SwapActions
     return <div className="w-swap w-swap-progress">
       <FalconSeal phase={phase} signatureHex={signatureHex} />
       <ol className="w-swap-steps">
-        {([["signed", "Signed with Falcon-512 on this device"], ["confirming", "Authorized by your vault on Solana"], ["done", `Swapped to ${output.symbol}`]] as const).map(([step, label], i) => {
-          const order = ["signing", "signed", "submitting", "confirming", "done"];
-          const reached = order.indexOf(phase) >= order.indexOf(step) + (step === "confirming" ? 1 : 0);
-          return <li key={step} data-done={reached || undefined}><span>{reached ? <Check size={13} /> : i + 1}</span>{label}</li>;
-        })}
+        <li data-done={phase !== "signing" || undefined}><span>{phase !== "signing" ? <Check size={13} /> : 1}</span>Signed with Falcon-512 on this device</li>
+        <li data-done={phase === "done" || undefined} data-active={(phase === "submitting" || phase === "confirming") || undefined}>
+          <span>{phase === "done" ? <Check size={13} /> : 2}</span>
+          <div>{phase === "done" ? `Swapped to ${output.symbol}` : `Swapping to ${output.symbol}…`}
+            {phase !== "done" && setupHint && <small>First swap with this token takes a little longer (one-time setup).</small>}</div>
+        </li>
       </ol>
       {stage === "done" && result && <>
         <p className="w-swap-success">Swap complete</p>
@@ -235,7 +237,7 @@ export function SwapPreview({ actions, disabledReason }: { actions?: SwapActions
     {(amountError || quoteError || failure) && <p className="w-error" role="alert">{amountError || failure || quoteError}</p>}
     <Button disabled={!prepared || tooMuch || Boolean(amountError)} onClick={async () => {
       if (!prepared) return;
-      setFailure(""); setStage("working"); setPhase("signing"); setSignatureHex(undefined);
+      setFailure(""); setStage("working"); setPhase("signing"); setSignatureHex(undefined); setSetupHint(prepared.setupNeeded);
       try {
         setResult(await actions.authorize(prepared, (next, detail) => { setPhase(next); if (detail) setSignatureHex(detail); }));
         setPhase("done"); setStage("done");

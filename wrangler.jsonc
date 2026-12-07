@@ -3,5 +3,6 @@
   "main": "./worker/index.ts",
   "compatibility_date": "2026-10-12",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": { "binding": "ASSETS" }
+  "assets": { "binding": "ASSETS" },
+  "kv_namespaces": [{ "binding": "SWAP_STATE", "id": "a71563f206e248a4bc8e9b8382d83308" }]
 }

@@ -507,6 +507,7 @@ export default function Wallet() {
         table: string | null; costs: { fee: number; wsolRent: number; setup: number }; setupNeeded: boolean;
         input: { tokenProgram: string; decimals: number }; output: { tokenProgram: string; decimals: number } };
       if (!reply.ok) throw new Error(data.error ?? "Could not get a price.");
+      if (data.table) { try { localStorage.setItem(tableKey(vault), data.table); } catch { /* optional */ } }
       return { input: { ...input, decimals: data.input.decimals }, output: { ...output, decimals: data.output.decimals }, amount,
         outAmount: BigInt(data.outAmount), minOut: BigInt(data.minOut), reimbursement: BigInt(data.reimbursement), costs: data.costs,
         setupNeeded: data.setupNeeded, key: `${input.mint}:${output.mint}:${amount}`,
