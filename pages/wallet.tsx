@@ -6,8 +6,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
-import { SwapPreview, type SwapActions } from "../components/swap-preview";
-import { FALQ_SIDE, SOL_SIDE, swapIntent, type SwapRoute } from "../packages/sdk/swap";
+import { SOL_MINT, SwapPreview, type SwapActions, type SwapToken } from "../components/swap-preview";
+import { swapIntent, type SwapRoute } from "../packages/sdk/swap";
 import { brand, deployment, falqMarket, falqToken, programUrl, swapLookupTable, swapPreview, transactionUrl } from "../packages/config";
 import { decryptBackup, encryptBackup, walletStorage, type WalletSecrets } from "../packages/falcon/backup";
 import { loadFalcon, padSignature } from "../packages/falcon";
@@ -484,15 +484,33 @@ export default function Wallet() {
   }
 
   // Falcon-authorized swaps (enabled when the swap lookup table is configured).
+  const tableKey = (vault: string) => `falqon.swap-table.${vault}`;
+  const readTable = (vault: string) => { try { return localStorage.getItem(tableKey(vault)); } catch { return null; } };
   const swapActions: SwapActions | undefined = swapLookupTable && snapshot?.vault ? {
-    prepare: async (direction, amount, slippage) => {
-      const params = new URLSearchParams({ vault: snapshot.chain.vault.toBase58(), direction, amount: amount.toString(), slippage: String(slippage) });
-      const reply = await fetch(`/api/swap/build?${params}`, { cache: "no-store" });
-      const data = await reply.json() as { error?: string; route: SwapRoute; outAmount: string; minOut: string; reimbursement: string;
-        costs: { fee: number; wsolRent: number; setup: number }; setupNeeded: boolean };
-      if (!reply.ok) throw new Error(data.error ?? "Could not prepare this swap.");
-      return { direction, amount, minOut: BigInt(data.minOut), outAmount: BigInt(data.outAmount), reimbursement: BigInt(data.reimbursement),
-        costs: data.costs, setupNeeded: data.setupNeeded, route: data.route };
+    balanceOf: (mint) => mint === SOL_MINT ? (active ? balance : null) : (tokens?.find((t) => t.mint === mint)?.amount ?? (tokens ? 0n : null)),
+    search: async (query) => {
+      const reply = await fetch(`/api/tokens/search?query=${encodeURIComponent(query)}`);
+      if (!reply.ok) return [];
+      return (await reply.json() as SwapToken[]).map((t) => ({ mint: t.mint, symbol: t.symbol, name: t.name, decimals: t.decimals, icon: t.icon, price: t.price ?? null }));
+    },
+    prices: async (mints) => {
+      const reply = await fetch(`/api/tokens/prices?ids=${mints.join(",")}`);
+      return reply.ok ? await reply.json() as Record<string, number | null> : {};
+    },
+    prepare: async (input, output, amount, slippage, signal) => {
+      const vault = snapshot.chain.vault.toBase58();
+      const params = new URLSearchParams({ vault, inputMint: input.mint, outputMint: output.mint, amount: amount.toString(), slippage: String(slippage) });
+      const table = readTable(vault);
+      if (table) params.set("table", table);
+      const reply = await fetch(`/api/swap/build?${params}`, { cache: "no-store", signal });
+      const data = await reply.json() as { error?: string; route: SwapRoute; outAmount: string; minOut: string; reimbursement: string; jupiterTables: string[];
+        table: string | null; costs: { fee: number; wsolRent: number; setup: number }; setupNeeded: boolean;
+        input: { tokenProgram: string; decimals: number }; output: { tokenProgram: string; decimals: number } };
+      if (!reply.ok) throw new Error(data.error ?? "Could not get a price.");
+      return { input: { ...input, decimals: data.input.decimals }, output: { ...output, decimals: data.output.decimals }, amount,
+        outAmount: BigInt(data.outAmount), minOut: BigInt(data.minOut), reimbursement: BigInt(data.reimbursement), costs: data.costs,
+        setupNeeded: data.setupNeeded, key: `${input.mint}:${output.mint}:${amount}`,
+        route: { route: data.route, jupiterTables: data.jupiterTables, table: data.table, inputProgram: data.input.tokenProgram, outputProgram: data.output.tokenProgram } };
     },
     authorize: async (prepared, onPhase) => {
       const keys = secrets.current;
@@ -500,24 +518,27 @@ export default function Wallet() {
       const { chain } = snapshot;
       const current = await readVault(chain);
       if (!current) throw new Error("Activate your vault before swapping.");
+      const plan = prepared.route as { route: SwapRoute; jupiterTables: string[]; table: string | null; inputProgram: string; outputProgram: string };
       const expires = BigInt(await chain.connection.getSlot("confirmed")) + 150n;
       const terms = { amount: prepared.amount, minOut: prepared.minOut, nonce: current.nonce, expires, reimbursement: prepared.reimbursement };
-      const [input, output] = prepared.direction === "sol-falq" ? [SOL_SIDE, FALQ_SIDE] : [FALQ_SIDE, SOL_SIDE];
-      const route = prepared.route as SwapRoute;
+      const input = { mint: new PublicKey(prepared.input.mint), tokenProgram: new PublicKey(plan.inputProgram) };
+      const output = { mint: new PublicKey(prepared.output.mint), tokenProgram: new PublicKey(plan.outputProgram) };
       const domain = [...chain.deploymentDomain].map((b) => b.toString(16).padStart(2, "0")).join("");
       const falcon = await loadFalcon();
-      const intent = await swapIntent(domain, chain.program, chain.vault, input, output, terms, route);
+      const intent = await swapIntent(domain, chain.program, chain.vault, input, output, terms, plan.route);
       const proof = falcon.sign(intent, keys.secretKey);
       if (!falcon.verify(intent, proof, keys.publicKey)) throw new Error("The signature failed a local check, so nothing was sent.");
       const padded = padSignature(proof);
       onPhase("signed", [...padded].map((b) => b.toString(16).padStart(2, "0")).join(""));
       onPhase("submitting");
       const reply = await fetch("/api/relay", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({
-        action: "swap", publicKey: b64(keys.publicKey), direction: prepared.direction, route,
+        action: "swap", publicKey: b64(keys.publicKey), inputMint: prepared.input.mint, outputMint: prepared.output.mint,
+        route: plan.route, jupiterTables: plan.jupiterTables, table: plan.table ?? undefined,
         amount: terms.amount.toString(), minOut: terms.minOut.toString(), nonce: terms.nonce.toString(), expires: terms.expires.toString(),
         reimbursement: terms.reimbursement.toString(), signature: b64(padded),
       }) });
-      const data = await reply.json().catch(() => ({})) as { signature?: string; error?: string };
+      const data = await reply.json().catch(() => ({})) as { signature?: string; error?: string; table?: string };
+      if (data.table) { try { localStorage.setItem(tableKey(chain.vault.toBase58()), data.table); } catch { /* optional */ } }
       if (!reply.ok || !data.signature) throw new Error(data.error ?? "The network is busy. Try again.");
       onPhase("confirming");
       await confirm(chain, data.signature);
@@ -747,7 +768,7 @@ export default function Wallet() {
           <button type="button" className="w-icon-btn" onClick={() => setSheet(null)} disabled={busy} aria-label="Close"><X size={18} /></button>
         </div>
 
-        {sheet === "swap" ? <SwapPreview solBalance={active ? balance : 0n} falqBalance={tokens ? falqHolding?.amount ?? 0n : null} actions={swapActions} />
+        {sheet === "swap" ? <SwapPreview actions={swapActions} disabledReason={!snapshot?.vault ? "Activate your vault to start swapping." : undefined} />
         : sheet === "receive" ? <div className="w-receive">
           {qr ? <img src={qr} width={240} height={240} alt="QR code for your Falqon address" /> : <div className="w-skel w-skel-qr" />}
           <p className="w-mono w-address">{address}</p>

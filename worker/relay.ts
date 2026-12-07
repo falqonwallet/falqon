@@ -10,7 +10,7 @@ import { CLOSE_VAULT, RELAY_REIMBURSEMENT, VAULT_SEED, VAULT_SIZE, WITHDRAW_SOL,
 import { associatedTokenAddress, createAssociatedTokenIx, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "../packages/sdk/client";
 import { relaySwap } from "./swap";
 
-export type RelayEnv = { FALQON_RELAYER_SECRET?: string; FALQON_RELAY_RPC?: string };
+export type RelayEnv = { FALQON_RELAYER_SECRET?: string; FALQON_RELAY_RPC?: string; JUPITER_API_KEY?: string };
 
 const PUBLIC_KEY_BYTES = 897;
 const SIGNATURE_BYTES = 666;
@@ -32,6 +32,11 @@ function limited(ip: string) {
   if (!entry || now - entry.start > WINDOW_MS) { hits.set(ip, { start: now, count: 1 }); return false; }
   entry.count += 1;
   return entry.count > MAX_PER_WINDOW;
+}
+
+/** Public key of the configured relayer, or null (the secret never leaves this module). */
+export function relayerPublicKey(env: RelayEnv) {
+  try { return relayer(env)?.publicKey ?? null; } catch { return null; }
 }
 
 function relayer(env: RelayEnv) {
@@ -110,7 +115,7 @@ export async function handleRelay(request: Request, env: RelayEnv): Promise<Resp
     const publicKey = decode(body.publicKey, PUBLIC_KEY_BYTES);
     const fingerprint = new Uint8Array(await crypto.subtle.digest("SHA-256", publicKey));
     const [vault] = PublicKey.findProgramAddressSync([VAULT_SEED, fingerprint], program);
-    if (body.action === "swap") return await relaySwap(body, connection, payer, vault);
+    if (body.action === "swap") return await relaySwap(body, connection, payer, vault, env as RelayEnv & { JUPITER_API_KEY?: string });
     let instruction: TransactionInstruction;
     const prelude: TransactionInstruction[] = [];
 
