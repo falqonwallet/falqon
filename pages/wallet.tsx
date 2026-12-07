@@ -18,7 +18,22 @@ import { formatUnits, parseUnits } from "../packages/sdk/amount";
 
 type Vault = Awaited<ReturnType<typeof readVault>>;
 type Snapshot = { chain: Chain; vault: Vault; lamports: bigint; rent: bigint; history: Awaited<ReturnType<Chain["connection"]["getSignaturesForAddress"]>> };
-type TokenHolding = { mint: string; program: string; account?: string; amount: bigint; decimals: number; symbol: string; name: string; icon?: string };
+type TokenHolding = { mint: string; program: string; account?: string; amount: bigint; decimals: number; symbol: string; name: string; icon?: string; price?: number | null };
+type TokenMeta = { symbol: string; name: string; icon: string | null; price: number | null };
+// Names, icons and USD prices for tokens other than FALQ (via the Worker's token proxy). Cached for the page's life;
+// prices refresh at most once a minute.
+const tokenMeta = new Map<string, TokenMeta>();
+let metaFetchedAt = 0;
+async function loadTokenMeta(mints: string[]) {
+  const missing = mints.filter((mint) => !tokenMeta.has(mint));
+  if (!missing.length && Date.now() - metaFetchedAt < 60_000) return;
+  const ids = (missing.length ? missing : mints).slice(0, 20);
+  if (!ids.length) return;
+  const reply = await fetch(`/api/tokens/info?ids=${ids.join(",")}`, { signal: AbortSignal.timeout(4000) });
+  if (!reply.ok) return;
+  for (const [mint, meta] of Object.entries(await reply.json() as Record<string, TokenMeta>)) tokenMeta.set(mint, meta);
+  metaFetchedAt = Date.now();
+}
 type Review = { to: string; amount: bigint; instruction: VaultInstruction; nonce: bigint; asset: TokenHolding | null; reimbursement: bigint; createsAccount: boolean };
 type Stage = "welcome" | "create" | "restore" | "unlock" | "replace";
 type Tab = "wallet" | "collectibles" | "activity" | "settings";
@@ -338,7 +353,14 @@ export default function Wallet() {
     if (!holdings.some((h) => h.mint === falqToken.mint)) {
       holdings.push({ mint: falqToken.mint, program: falqToken.tokenProgram, amount: 0n, decimals: falqToken.decimals, symbol: falqToken.symbol, name: falqToken.name, icon: falqToken.icon });
     }
-    holdings.sort((a, b) => (a.mint === falqToken.mint ? -1 : b.mint === falqToken.mint ? 1 : a.amount > b.amount ? -1 : 1));
+    const others = holdings.filter((h) => h.mint !== falqToken.mint).map((h) => h.mint);
+    if (others.length) await loadTokenMeta(others).catch(() => {});
+    for (const h of holdings) {
+      const meta = h.mint === falqToken.mint ? undefined : tokenMeta.get(h.mint);
+      if (meta) Object.assign(h, { symbol: meta.symbol, name: meta.name, icon: meta.icon ?? undefined, price: meta.price });
+    }
+    const usdOf = (h: TokenHolding) => (h.price ? Number(h.amount) / 10 ** h.decimals * h.price : 0);
+    holdings.sort((a, b) => (a.mint === falqToken.mint ? -1 : b.mint === falqToken.mint ? 1 : usdOf(b) - usdOf(a) || (a.amount > b.amount ? -1 : 1)));
     // Incoming token transfers touch the vault's token accounts, not the vault itself, so merge their history.
     const extra = await Promise.all(holdings.filter((h) => h.account).slice(0, 6)
       .map((h) => chain.connection.getSignaturesForAddress(new PublicKey(h.account!), { limit: 8 }).catch(() => [])));
@@ -669,10 +691,12 @@ export default function Wallet() {
 
   const active = Boolean(snapshot?.vault);
   const balance = snapshot ? (snapshot.vault ? snapshot.vault.balance : snapshot.lamports) : null;
-  const falqHolding = tokens?.find((token) => token.mint === falqToken.mint);
-  const tokenUsd = (token: TokenHolding) => (token.mint === falqToken.mint && falqPrice !== null ? Number(token.amount) / 10 ** token.decimals * falqPrice : null);
+  const tokenUsd = (token: TokenHolding) => {
+    const unit = token.mint === falqToken.mint ? falqPrice : token.price ?? null;
+    return unit === null ? null : Number(token.amount) / 10 ** token.decimals * unit;
+  };
   const fiat = (amount: number) => amount.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: amount > 0 && amount < 0.01 ? 6 : 2 });
-  const value = balance === null || price === null ? null : fiat(Number(balance) / 1e9 * price + (falqHolding ? tokenUsd(falqHolding) ?? 0 : 0));
+  const value = balance === null || price === null ? null : fiat(Number(balance) / 1e9 * price + (tokens ?? []).reduce((sum, token) => sum + (tokenUsd(token) ?? 0), 0));
   const solValue = balance === null ? null : usd(balance, price);
   const sendable = (tokens ?? []).filter((token) => token.amount > 0n);
   const selected = asset === "SOL" ? null : (tokens ?? []).find((token) => token.mint === asset) ?? null;
@@ -749,7 +773,7 @@ export default function Wallet() {
             <span className="w-tx-main"><strong>Solana</strong><span>{formatSol(balance)} SOL</span></span>
             <span className="w-token-value">{solValue ?? "—"}</span>
           </div>}
-          {tokens?.map((token) => <div className="w-token" key={token.mint}>
+          {tokens?.filter((token) => token.mint === falqToken.mint || token.amount > 0n).map((token) => <div className="w-token" key={token.mint}>
             {token.icon ? <img className="w-token-icon" src={token.icon} width={42} height={42} alt="" /> : <span className="w-token-icon w-token-blank" aria-hidden="true">{token.symbol.slice(0, 2)}</span>}
             <span className="w-tx-main"><strong>{token.name}</strong><span>{formatUnits(token.amount, token.decimals)} {token.symbol}</span></span>
             <span className="w-token-value">{tokenUsd(token) === null ? "—" : fiat(tokenUsd(token)!)}</span>

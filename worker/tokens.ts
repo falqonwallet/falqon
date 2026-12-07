@@ -34,6 +34,16 @@ export async function handleTokens(request: Request, env: { JUPITER_API_KEY?: st
     if (!reply.ok || !/^image\/(png|jpeg|webp|gif|svg\+xml)$/.test(type) || size > 300_000) return new Response(null, { status: 404 });
     return new Response(reply.body, { headers: { "content-type": type, "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" } });
   }
+  // GET /api/tokens/info?ids=<mint,mint,...> -> { mint: { symbol, name, icon, price } } (at most 20 mints; unknown mints omitted)
+  if (url.pathname === "/api/tokens/info") {
+    const ids = (url.searchParams.get("ids") ?? "").split(",").filter((id) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(id)).slice(0, 20);
+    if (!ids.length) return json({});
+    try {
+      const found = await searchTokens(ids.join(","), env.JUPITER_API_KEY);
+      return json(Object.fromEntries(found.filter((t) => ids.includes(t.mint))
+        .map((t) => [t.mint, { symbol: t.symbol, name: t.name, icon: t.icon, price: t.price }])), 200, "public, max-age=60");
+    } catch { return json({ error: "Token details are unavailable right now." }, 503); }
+  }
   // GET /api/tokens/prices?ids=<mint,mint,...> -> { mint: usdPrice } (at most 20 mints)
   if (url.pathname === "/api/tokens/prices") {
     const ids = (url.searchParams.get("ids") ?? "").split(",").filter((id) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(id)).slice(0, 20);
