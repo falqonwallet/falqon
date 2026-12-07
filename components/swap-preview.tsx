@@ -33,6 +33,13 @@ export type SwapActions = {
   prices: (mints: string[]) => Promise<Record<string, number | null>>;
 };
 
+/** Display amount: large numbers lose their long tails (428,292.79), small ones keep enough digits to be useful. */
+const short = (raw: bigint, decimals: number) => {
+  const [whole, frac = ""] = formatUnits(raw, decimals).split(".");
+  const keep = whole.replace(/,/g, "").length >= 4 ? 2 : whole !== "0" ? 4 : 6;
+  const cut = frac.slice(0, keep).replace(/0+$/, "");
+  return cut ? `${whole}.${cut}` : whole;
+};
 const usd = (value: number) => value >= 1 ? `$${value.toLocaleString("en-US", { maximumFractionDigits: 2 })}`
   : value >= 0.01 ? `$${value.toFixed(4)}` : `$${value.toPrecision(3)}`;
 
@@ -217,7 +224,7 @@ export function SwapPreview({ actions, disabledReason }: { actions?: SwapActions
       <div className="w-swap-leg">
         <span className="w-swap-label">You receive</span>
         <div className="w-swap-value">
-          <output aria-live="polite">{prepared ? formatUnits(prepared.outAmount, output.decimals) : raw > 0n && !quoteError && !tooMuch ? "…" : "0"}</output>
+          <output aria-live="polite">{prepared ? short(prepared.outAmount, output.decimals) : raw > 0n && !quoteError && !tooMuch ? "…" : "0"}</output>
           {buying ? <button type="button" className="w-swap-pill" onClick={() => setPicking(true)}><TokenIcon token={token} />{token.symbol}<ChevronDown size={15} /></button>
             : <span className="w-swap-pill"><TokenIcon token={sol} />SOL</span>}
         </div>
@@ -228,7 +235,7 @@ export function SwapPreview({ actions, disabledReason }: { actions?: SwapActions
       <span>{rate}</span><span>Fee ≈ {formatUnits(BigInt(fee), 9)} SOL <ChevronDown size={14} /></span>
     </button>}
     {prepared && details && <div className="w-swap-details">
-      <div className="w-swap-row"><span>Minimum received</span><strong>{formatUnits(prepared.minOut, output.decimals)} {output.symbol}</strong></div>
+      <div className="w-swap-row"><span>Minimum received</span><strong>{short(prepared.minOut, output.decimals)} {output.symbol}</strong></div>
       <div className="w-swap-row"><span>Max slippage</span><strong>{slippage / 100}%</strong></div>
       {prepared.setupNeeded && <div className="w-swap-row"><span>Includes one-time setup</span><strong>{formatUnits(BigInt(prepared.costs.setup), 9)} SOL</strong></div>}
       <div className="w-swap-row"><span>Route</span><strong>Jupiter</strong></div>

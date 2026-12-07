@@ -600,7 +600,7 @@ code, pre, input[name="recipient"], .history a { font-family: var(--mono); }
 .w-seal circle { fill: #5a5a5a; transition: fill .3s; }
 .w-seal line { stroke: var(--text); stroke-width: 1; stroke-linecap: round; stroke-dasharray: 24; stroke-dashoffset: 24; opacity: .75; animation: w-seal-link .5s ease-out forwards; }
 .w-seal[data-phase="signing"] line { animation-iteration-count: infinite; animation-direction: alternate; animation-duration: .9s; }
-.w-seal:not([data-phase="signing"]) circle { fill: var(--text); }
+.w-seal:not([data-phase="signing"]) svg > circle { fill: var(--text); }
 .w-seal-lock circle { fill: var(--bg); stroke: var(--text); stroke-width: 1.5; animation: w-seal-lock .35s cubic-bezier(.22, 1, .36, 1) both; transform-origin: center; transform-box: fill-box; }
 .w-seal-lock path { fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .w-seal div { display: grid; gap: 2px; min-width: 0; }
