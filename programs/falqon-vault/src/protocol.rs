@@ -15,6 +15,10 @@ pub const SWAP_FIELDS: usize = 40;
 /// account) plus the per-swap wSOL account rent, which returns to the vault when that account closes.
 pub const MAX_SWAP_REIMBURSEMENT: u64 = 6_000_000;
 pub const ASSET_TOKEN: u8 = 1;
+/// Falcon-authorized transfer of a Metaplex Core asset owned by the vault.
+pub const CORE_TRANSFER: u8 = 6;
+pub const ASSET_CORE: u8 = 2;
+pub const CORE_INTENT_SIZE: usize = INTENT_SIZE + 64;
 pub const TOKEN_INTENT_SIZE: usize = INTENT_SIZE + 64;
 pub const MAX_EXPIRY_SLOTS: u64 = 450;
 /// Upper bound on the signed fee reimbursement for SOL withdrawals and closes (0.0001 SOL).
@@ -114,6 +118,25 @@ impl Withdrawal {
         bytes[144] = ASSET_TOKEN;
         bytes[INTENT_SIZE..INTENT_SIZE + 32].copy_from_slice(mint);
         bytes[INTENT_SIZE + 32..].copy_from_slice(token_program);
+        bytes
+    }
+
+    /// Core NFT transfer intent: the 178-byte base with instruction 6, asset type 2 and amount 1, followed by the
+    /// asset address and the Core program, so a signature binds exactly one asset to one recipient.
+    pub fn core_intent(
+        self,
+        domain: &[u8; 32],
+        program: &[u8; 32],
+        vault: &[u8; 32],
+        recipient: &[u8; 32],
+        asset: &[u8; 32],
+        core_program: &[u8; 32],
+    ) -> [u8; CORE_INTENT_SIZE] {
+        let mut bytes = [0; CORE_INTENT_SIZE];
+        bytes[..INTENT_SIZE].copy_from_slice(&self.intent(CORE_TRANSFER, domain, program, vault, recipient));
+        bytes[144] = ASSET_CORE;
+        bytes[INTENT_SIZE..INTENT_SIZE + 32].copy_from_slice(asset);
+        bytes[INTENT_SIZE + 32..].copy_from_slice(core_program);
         bytes
     }
 }

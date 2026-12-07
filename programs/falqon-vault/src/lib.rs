@@ -1,3 +1,4 @@
+mod core_nft;
 mod protocol;
 mod swap;
 
@@ -58,6 +59,7 @@ pub fn process_instruction(
         Some((&WITHDRAW_TOKEN, wire)) => move_token(program, accounts, wire),
         Some((&protocol::SWAP, wire)) => swap::swap(program, accounts, wire),
         Some((&protocol::SYNC_NOOP, [])) => Ok(()),
+        Some((&protocol::CORE_TRANSFER, wire)) => core_nft::transfer(program, accounts, wire),
         _ => Err(ProgramError::InvalidInstructionData),
     }
 }

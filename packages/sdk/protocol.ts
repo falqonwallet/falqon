@@ -90,3 +90,21 @@ export function encodeTokenIntent(
   bytes.set(tokenProgram, 210);
   return bytes;
 }
+
+/** Metaplex Core asset transfer (instruction 6, asset type 2). */
+export const CORE_TRANSFER = 6;
+/** Core NFT intent: base intent with instruction 6, asset type 2 and amount 1, then asset and Core program (242 bytes). */
+export function encodeCoreIntent(
+  request: Withdrawal, domain: Uint8Array, program: Uint8Array, vault: Uint8Array, recipient: Uint8Array,
+  asset: Uint8Array, coreProgram: Uint8Array,
+) {
+  if (asset.length !== 32 || coreProgram.length !== 32) throw new Error("Asset and Core program must be 32 bytes.");
+  if (request.amount !== 1n) throw new Error("A Core transfer moves exactly one asset.");
+  const base = encodeIntent(request, domain, program, vault, recipient, PROTOCOL_VERSION, CORE_TRANSFER as unknown as VaultInstruction);
+  base[144] = 2;
+  const bytes = new Uint8Array(242);
+  bytes.set(base);
+  bytes.set(asset, 178);
+  bytes.set(coreProgram, 210);
+  return bytes;
+}

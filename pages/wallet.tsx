@@ -7,12 +7,13 @@ import {
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
 import { SOL_MINT, SwapPreview, type SwapActions, type SwapToken } from "../components/swap-preview";
+import { Collectibles, type CollectibleActions, type Collectible } from "../components/collectibles";
 import { swapIntent, type SwapRoute } from "../packages/sdk/swap";
-import { brand, deployment, falqMarket, falqToken, swapLookupTable, swapPreview, transactionUrl } from "../packages/config";
+import { brand, coreNfts, deployment, falqMarket, falqToken, swapLookupTable, swapPreview, transactionUrl } from "../packages/config";
 import { decryptBackup, encryptBackup, walletStorage, type WalletSecrets } from "../packages/falcon/backup";
 import { clearSession, openSession, saveSession, touchSession } from "../packages/falcon/session";
 import { loadFalcon, padSignature } from "../packages/falcon";
-import { openChain, readVault, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, tokenIntent, vaultIntent, type Chain } from "../packages/sdk/client";
+import { coreIntent, openChain, readVault, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, tokenIntent, vaultIntent, type Chain } from "../packages/sdk/client";
 import { CLOSE_VAULT, equalBytes, formatSol, parseSol, RELAY_REIMBURSEMENT, VAULT_SIZE, WITHDRAW_SOL, WITHDRAW_TOKEN, type VaultInstruction } from "../packages/sdk/protocol";
 import { formatUnits, parseUnits } from "../packages/sdk/amount";
 
@@ -207,6 +208,8 @@ export default function Wallet() {
   const [falqPrice, setFalqPrice] = useState<number | null>(null);
   const [tokens, setTokens] = useState<TokenHolding[] | null>(null);
   const [asset, setAsset] = useState<string>("SOL");
+  const [nfts, setNfts] = useState<Collectible[] | null>(null);
+  const [nftError, setNftError] = useState("");
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [tab, setTab] = useState<Tab>("wallet");
@@ -540,6 +543,55 @@ export default function Wallet() {
     }).finally(() => setProgress((value) => (value === "done" ? value : null)));
   }
 
+  // Collectibles: the vault's NFTs (DAS via the Worker); Metaplex Core assets can be sent (vault instruction 6).
+  const vaultAddress = snapshot?.chain.vault.toBase58();
+  const loadNfts = useCallback(async (owner: string) => {
+    try {
+      const reply = await fetch(`/api/nfts?owner=${owner}`);
+      const data = await reply.json() as { items?: Collectible[]; error?: string };
+      if (!reply.ok || !data.items) throw new Error(data.error ?? "Collectibles are unavailable right now.");
+      setNfts(data.items); setNftError("");
+    } catch (problem) { setNfts([]); setNftError(problem instanceof Error ? problem.message : "Collectibles are unavailable right now."); }
+  }, []);
+  useEffect(() => { if (tab === "collectibles" && vaultAddress) loadNfts(vaultAddress); }, [tab, vaultAddress, loadNfts]);
+  const collectibleActions: CollectibleActions = {
+    canSend: coreNfts && Boolean(snapshot?.vault),
+    blocked: coreNfts ? "Activate your vault to send collectibles." : undefined,
+    fee: `${formatSol(RELAY_REIMBURSEMENT)} SOL`,
+    validate: (value) => {
+      try { const to = new PublicKey(value); return snapshot && to.equals(snapshot.chain.vault) ? "That’s your own address." : null; }
+      catch { return "Enter a valid Solana address."; }
+    },
+    send: async (item, to, onPhase) => {
+      const keys = secrets.current;
+      if (!keys || !snapshot) throw new Error("Unlock the wallet first.");
+      const { chain } = snapshot;
+      const current = await readVault(chain);
+      if (!current) throw new Error("Your vault isn’t active yet.");
+      if (current.balance < RELAY_REIMBURSEMENT) throw new Error("Not enough SOL for the network fee. Add a little SOL first.");
+      const recipient = new PublicKey(to);
+      const expires = BigInt(await chain.connection.getSlot("confirmed")) + 150n;
+      const request = { amount: 1n, nonce: current.nonce, expires, reimbursement: RELAY_REIMBURSEMENT };
+      const falcon = await loadFalcon();
+      const intent = coreIntent(chain, recipient, new PublicKey(item.id), request);
+      const proof = falcon.sign(intent, keys.secretKey);
+      if (!falcon.verify(intent, proof, keys.publicKey)) throw new Error("The signature failed a local check, so nothing was sent.");
+      const padded = padSignature(proof);
+      onPhase("signed", [...padded].map((b) => b.toString(16).padStart(2, "0")).join(""));
+      onPhase("submitting");
+      const { signature: value } = await relay({
+        action: "core-transfer", publicKey: b64(keys.publicKey), asset: item.id, recipient: to,
+        nonce: request.nonce.toString(), expires: request.expires.toString(), reimbursement: request.reimbursement.toString(), signature: b64(padded),
+      });
+      onPhase("confirming");
+      await confirm(chain, value!);
+      onPhase("done");
+      refresh(chain).catch(() => {});
+      loadNfts(chain.vault.toBase58());
+      return { explorer: transactionUrl(value!) };
+    },
+  };
+
   // Falcon-authorized swaps (enabled when the swap lookup table is configured).
   const tableKey = (vault: string) => `falqon.swap-table.${vault}`;
   const readTable = (vault: string) => { try { return localStorage.getItem(tableKey(vault)); } catch { return null; } };
@@ -782,11 +834,7 @@ export default function Wallet() {
           {activityList(recent, 3)}
         </>}
 
-        {tab === "collectibles" && <div className="w-empty-state">
-          <div className="w-grid-art" aria-hidden="true">{Array.from({ length: 4 }, (_, i) => <i key={i} />)}</div>
-          <h2>No collectibles</h2>
-          <p>Falqon vaults hold native SOL in this version. NFT support needs its own Falcon-authorized transfer path, so collectibles can’t be held here yet. Never send NFTs to your Falqon address.</p>
-        </div>}
+        {tab === "collectibles" && <Collectibles items={nfts} error={nftError} actions={collectibleActions} />}
 
         {tab === "activity" && <>
           <h2 className="w-h2 w-h2-top">Activity</h2>

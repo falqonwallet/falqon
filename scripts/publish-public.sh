@@ -29,7 +29,7 @@ rsync -a --delete --exclude '.git' \
   --exclude '.local-config' --exclude '.localnet' --exclude '.next' --exclude '.pnpm-store' --exclude '.vinext' \
   --exclude '.wrangler' --exclude '.DS_Store' --exclude 'node_modules' --exclude 'dist' --exclude 'target' \
   --exclude 'test-results' --exclude 'test-ledger' --exclude 'next-env.d.ts' \
-  --exclude 'AGENTS.md' --exclude 'handoff.md' --exclude 'videos' --exclude '/stake' --exclude '/mobile' \
+  --exclude 'AGENTS.md' --exclude 'handoff.md' --exclude 'videos' --exclude '/nftfalqon.png' --exclude '/stake' --exclude '/mobile' \
   --exclude '*.jks' --exclude '*.keystore' --exclude '*.p12' --exclude '*.apk' --exclude '*.aab' \
   --exclude '*-keypair.json' --exclude '*backup*.json' --exclude 'public/crypto/falcon-512.wasm' \
   --exclude 'media/launch/work' --exclude 'media/launch/output' --no-links \

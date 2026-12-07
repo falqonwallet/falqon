@@ -5,6 +5,7 @@ import { handlePrice, handleRelay, handleRpc, relayerPublicKey, type RelayEnv } 
 import { handleTokens } from "./tokens";
 import { handleSwapQuote } from "./swap-quote";
 import { handleSwapBuild } from "./swap";
+import { handleNfts } from "./nfts";
 
 // Cloudflare Workers global (absent in plain Node, e.g. the smoke test).
 declare const HTMLRewriter: {
@@ -44,6 +45,8 @@ export default {
             ? await handlePrice()
           : url.pathname === "/api/swap/build" && swapPreview
             ? await handleSwapBuild(args[0] as Request, (args[1] ?? {}) as RelayEnv, relayerPublicKey((args[1] ?? {}) as RelayEnv))
+          : url.pathname === "/api/nfts" || url.pathname === "/api/nfts/image"
+            ? await handleNfts(args[0] as Request, (args[1] ?? {}) as RelayEnv)
           : url.pathname.startsWith("/api/tokens/") && swapPreview
             ? await handleTokens(args[0] as Request, (args[1] ?? {}) as RelayEnv)
           : url.pathname === "/api/swap/quote" && swapPreview

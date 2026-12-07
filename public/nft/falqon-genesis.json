@@ -1,0 +1,8 @@
+{
+  "name": "Falqon Genesis",
+  "symbol": "FALQON",
+  "description": "Metaplex Core collectibles held in Falqon vaults, moved only with Falcon-512 post-quantum signatures.",
+  "image": "https://falqonwallet.com/nft/falqon-genesis-collection.jpg",
+  "external_url": "https://falqonwallet.com",
+  "properties": { "category": "image", "files": [{ "uri": "https://falqonwallet.com/nft/falqon-genesis-collection.jpg", "type": "image/jpeg" }] }
+}

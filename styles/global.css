@@ -666,3 +666,19 @@ button.w-swap-pill:hover { border-color: #555; }
 .w-lock-choice button { min-width: 52px; min-height: 32px; padding: 0 8px; border: 1px solid #343434; border-radius: 8px; background: transparent; color: var(--muted); font: 500 13px var(--sans); cursor: pointer; }
 .w-lock-choice button[aria-checked="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
 html { scroll-behavior: smooth; }
+
+/* Collectibles */
+.w-nft-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 4px 0 24px; }
+@media (min-width: 720px) { .w-nft-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.w-nft-card { display: grid; gap: 4px; padding: 0 0 10px; border: 1px solid #262626; border-radius: 14px; background: #111; color: var(--text); text-align: left; overflow: hidden; cursor: pointer; }
+.w-nft-card:hover, .w-nft-card:focus-visible { border-color: #555; }
+.w-nft-card strong { padding: 6px 12px 0; font: 600 14px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-nft-card small { padding: 0 12px; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-nft-art { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #1a1a1a; }
+.w-nft-art-lg { border-radius: 16px; border: 1px solid #262626; }
+.w-nft-blank { display: grid; place-items: center; color: #555; }
+.w-nft-skel { aspect-ratio: 1; border-radius: 14px; }
+.w-nft-detail { display: grid; gap: 14px; padding-bottom: 24px; }
+.w-nft-back { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+.w-nft-title { margin: 2px 0 0; font: 600 24px/1.2 var(--heading); letter-spacing: -.01em; }
+.w-nft-detail > .button { width: 100%; }

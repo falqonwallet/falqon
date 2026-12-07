@@ -54,6 +54,8 @@ const cluster = import.meta.env.VITE_FALQON_CLUSTER;
 const localRpc = "http://127.0.0.1:8899";
 const mainnet = cluster === "mainnet";
 export const swapPreview = mainnet && import.meta.env.VITE_FALQON_SWAP_PREVIEW === "true";
+/** Sending Metaplex Core assets (vault instruction 6). Enable only once the deployed program includes it. */
+export const coreNfts = import.meta.env.VITE_FALQON_CORE_NFTS === "true";
 /** Address lookup table (relayer-owned, mainnet) holding the fixed accounts of the FALQ/SOL swap route.
  *  Swap execution is enabled only when it is set; the quote preview works without it. */
 export const swapLookupTable = (import.meta.env.VITE_FALQON_SWAP_LOOKUP_TABLE as string | undefined) || "";

@@ -1,7 +1,7 @@
 import { Buffer } from "buffer";
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import {
-  CLOSE_VAULT, decodeVault, encodeIntent, encodeTokenIntent, PROTOCOL_VERSION, WITHDRAW_TOKEN, VAULT_SEED, VAULT_SIZE, withdrawalFields, WITHDRAW_SOL,
+  CLOSE_VAULT, CORE_TRANSFER, decodeVault, encodeCoreIntent, encodeIntent, encodeTokenIntent, PROTOCOL_VERSION, WITHDRAW_TOKEN, VAULT_SEED, VAULT_SIZE, withdrawalFields, WITHDRAW_SOL,
   type VaultInstruction, type VaultVersion, type Withdrawal,
 } from "./protocol.ts";
 import { padSignature } from "../falcon/index.ts";
@@ -164,4 +164,38 @@ export function withdrawTokenIx(chain: Chain, recipient: PublicKey, mint: Public
     ],
     data: Buffer.concat([Buffer.from([WITHDRAW_TOKEN]), Buffer.from(withdrawalFields(request)), Buffer.from(padSignature(signature))]),
   });
+}
+
+// ---------------------------------------------------------------- Metaplex Core assets (instruction 6)
+
+export const MPL_CORE = new PublicKey("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d");
+
+export function coreIntent(chain: Chain, recipient: PublicKey, asset: PublicKey, request: Withdrawal) {
+  return encodeCoreIntent(request, chain.deploymentDomain, chain.program.toBytes(), chain.vault.toBytes(), recipient.toBytes(), asset.toBytes(), MPL_CORE.toBytes());
+}
+
+/** `collection` is the asset's collection, or null when it has none (the Core program then stands in for "none"). */
+export function coreTransferIx(chain: Chain, recipient: PublicKey, asset: PublicKey, collection: PublicKey | null, request: Withdrawal, signature: Uint8Array, feePayer: PublicKey) {
+  if (chain.vault.equals(recipient)) throw new Error("Recipient must differ from the vault.");
+  if ((request.reimbursement ?? 0n) <= 0n) throw new Error("Core transfers repay the fee payer.");
+  return new TransactionInstruction({
+    programId: chain.program,
+    keys: [
+      { pubkey: chain.vault, isWritable: true, isSigner: false },
+      { pubkey: asset, isWritable: true, isSigner: false },
+      { pubkey: collection ?? MPL_CORE, isWritable: false, isSigner: false },
+      { pubkey: recipient, isWritable: false, isSigner: false },
+      { pubkey: feePayer, isWritable: true, isSigner: true },
+      { pubkey: MPL_CORE, isWritable: false, isSigner: false },
+    ],
+    data: Buffer.concat([Buffer.from([CORE_TRANSFER]), Buffer.from(withdrawalFields(request)), Buffer.from(padSignature(signature))]),
+  });
+}
+
+/** Owner and collection of a Core AssetV1 account (null if the data is not an AssetV1). */
+export function decodeCoreAsset(data: Uint8Array) {
+  if (data.length < 34 || data[0] !== 1) return null;
+  const owner = new PublicKey(data.subarray(1, 33));
+  const collection = data[33] === 2 && data.length >= 66 ? new PublicKey(data.subarray(34, 66)) : null;
+  return { owner, collection };
 }

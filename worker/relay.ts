@@ -6,11 +6,11 @@
 import { Buffer } from "buffer";
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { deployment } from "../packages/config";
-import { CLOSE_VAULT, RELAY_REIMBURSEMENT, VAULT_SEED, VAULT_SIZE, WITHDRAW_SOL, WITHDRAW_TOKEN, withdrawalFields } from "../packages/sdk/protocol";
-import { associatedTokenAddress, createAssociatedTokenIx, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "../packages/sdk/client";
+import { CLOSE_VAULT, CORE_TRANSFER, RELAY_REIMBURSEMENT, VAULT_SEED, VAULT_SIZE, WITHDRAW_SOL, WITHDRAW_TOKEN, withdrawalFields } from "../packages/sdk/protocol";
+import { associatedTokenAddress, createAssociatedTokenIx, decodeCoreAsset, MPL_CORE, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "../packages/sdk/client";
 import { relaySwap } from "./swap";
 
-export type RelayEnv = { FALQON_RELAYER_SECRET?: string; FALQON_RELAY_RPC?: string; JUPITER_API_KEY?: string;
+export type RelayEnv = { FALQON_RELAYER_SECRET?: string; FALQON_RELAY_RPC?: string; JUPITER_API_KEY?: string; FALQON_IMAGE_CDN?: string;
   SWAP_STATE?: { get(key: string): Promise<string | null>; put(key: string, value: string): Promise<void> } };
 
 const PUBLIC_KEY_BYTES = 897;
@@ -179,6 +179,30 @@ export async function handleRelay(request: Request, env: RelayEnv): Promise<Resp
           { pubkey: payer.publicKey, isWritable: true, isSigner: true },
         ],
         data: Buffer.concat([Buffer.from([WITHDRAW_TOKEN]), Buffer.from(withdrawalFields(fields)), Buffer.from(signature)]),
+      });
+    } else if (body.action === "core-transfer") {
+      // Metaplex Core asset owned by the vault. The relayer only pays the fee; the program checks the Falcon signature
+      // over (asset, recipient, nonce, expiry, fee) and that exactly this asset moves to exactly this recipient.
+      const asset = new PublicKey(String(body.asset));
+      const recipient = new PublicKey(String(body.recipient));
+      if (recipient.equals(vault) || recipient.equals(payer.publicKey) || recipient.equals(asset)) return json({ error: "Choose a different recipient." }, 400);
+      const account = await connection.getAccountInfo(asset);
+      const decoded = account && account.owner.equals(MPL_CORE) ? decodeCoreAsset(account.data) : null;
+      if (!decoded || !decoded.owner.equals(vault)) return json({ error: "This collectible is not in your vault." }, 400);
+      const fields = { amount: 1n, nonce: u64(body.nonce), expires: u64(body.expires), reimbursement: u64(body.reimbursement) };
+      if (fields.reimbursement !== RELAY_REIMBURSEMENT) return json({ error: "The network fee changed. Review the transfer again." }, 409);
+      const signature = decode(body.signature, SIGNATURE_BYTES);
+      instruction = new TransactionInstruction({
+        programId: program,
+        keys: [
+          { pubkey: vault, isWritable: true, isSigner: false },
+          { pubkey: asset, isWritable: true, isSigner: false },
+          { pubkey: decoded.collection ?? MPL_CORE, isWritable: false, isSigner: false },
+          { pubkey: recipient, isWritable: false, isSigner: false },
+          { pubkey: payer.publicKey, isWritable: true, isSigner: true },
+          { pubkey: MPL_CORE, isWritable: false, isSigner: false },
+        ],
+        data: Buffer.concat([Buffer.from([CORE_TRANSFER]), Buffer.from(withdrawalFields(fields)), Buffer.from(signature)]),
       });
     } else {
       return json({ error: "Unknown action." }, 400);

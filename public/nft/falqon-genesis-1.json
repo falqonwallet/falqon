@@ -1,0 +1,13 @@
+{
+  "name": "Falqon Genesis #1",
+  "symbol": "FALQON",
+  "description": "The first Metaplex Core collectible held in a Falqon vault. Moving it takes a Falcon-512 post-quantum signature.",
+  "image": "https://falqonwallet.com/nft/falqon-genesis-1.jpg",
+  "external_url": "https://falqonwallet.com",
+  "attributes": [
+    { "trait_type": "Standard", "value": "Metaplex Core" },
+    { "trait_type": "Authorization", "value": "Falcon-512" },
+    { "trait_type": "Edition", "value": "Genesis" }
+  ],
+  "properties": { "category": "image", "files": [{ "uri": "https://falqonwallet.com/nft/falqon-genesis-1.jpg", "type": "image/jpeg" }] }
+}
